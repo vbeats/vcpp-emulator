@@ -235,6 +235,7 @@ type Frame struct {
 	Cmd      byte      // 命令码
 	Body     []byte    // 消息体
 	SendTime time.Time // 发送时间（仅 V2.1 存在）
+	Raw      []byte    // 完整原始帧字节（含起始符/长度/序列号/校验），供日志按字节核对
 }
 
 // Encode 组上行帧。
@@ -274,7 +275,7 @@ func (v *Spec) Encode(seq uint16, cmd byte, body []byte, ts time.Time) []byte {
 var ErrIncomplete = errors.New("ykc: 报文不完整")
 
 // Decode 解析下行帧，返回帧与消耗的字节数。
-// 下行序列号按大端解析（服务端以 writeShort 回写，与上行字节序相反）。
+// 序列号按小端解析（服务端以 writeShortLE 回写，与上行字节序一致；协议 BIN 码低位在前）。
 func (v *Spec) Decode(buf []byte) (Frame, int, error) {
 	if len(buf) < 2 {
 		return Frame{}, 0, ErrIncomplete
@@ -311,9 +312,10 @@ func (v *Spec) Decode(buf []byte) (Frame, int, error) {
 	}
 
 	f := Frame{
-		Seq:     binary.BigEndian.Uint16(seg[0:2]),
+		Seq:     binary.LittleEndian.Uint16(seg[0:2]),
 		Encrypt: seg[2],
 		Cmd:     seg[3],
+		Raw:     append([]byte(nil), buf[:total]...), // 拷贝完整帧，buf 会被拆帧器复用
 	}
 	if len(seg) > infoLen {
 		f.Body = append([]byte(nil), seg[infoLen:]...)

@@ -717,7 +717,8 @@ func (p *Pile) sendTrade(g *gun) {
 
 func (p *Pile) handleDown(f ykc.Frame) {
 	desc := ykc.CmdDesc(f.Cmd)
-	p.log.Frame(logger.LevelInfo, p.cfg.PileNo, 0, "RX", fmt.Sprintf("0x%02X %s", f.Cmd, desc), desc, "")
+	// 打印服务端下发的原始帧字节（含序列号/长度/CRC），与 TX 上行 hex 对称，便于按字节核对序号回显。
+	p.log.Frame(logger.LevelInfo, p.cfg.PileNo, 0, "RX", fmt.Sprintf("0x%02X %s seq=%d", f.Cmd, desc, f.Seq), desc, ykc.ToHex(f.Raw))
 
 	switch f.Cmd {
 	case ykc.CmdLoginAck:

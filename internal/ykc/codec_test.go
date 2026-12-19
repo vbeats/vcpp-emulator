@@ -57,6 +57,14 @@ func TestDecodeRealFrame(t *testing.T) {
 		if len(f.Body) != tc.bodyLen {
 			t.Fatalf("消息体长度不符: 期望 %d 实际 %d", tc.bodyLen, len(f.Body))
 		}
+		// Raw 必须是完整原始帧字节（含起始符/长度/校验），供下行日志按字节核对序号回显
+		if ToHex(f.Raw) != tc.hex {
+			t.Fatalf("Raw 原始帧不符: 期望 %s 实际 %s", tc.hex, ToHex(f.Raw))
+		}
+		// 序列号按小端解析（与服务端 writeShortLE 回写一致）
+		if f.Seq != U16LE(raw[2:4]) {
+			t.Fatalf("序列号应按小端解析: 期望 %04X 实际 %04X", U16LE(raw[2:4]), f.Seq)
+		}
 	}
 }
 
@@ -72,10 +80,8 @@ func TestEncodeDecodeRoundTrip(t *testing.T) {
 		if raw[headerLen] != 0x34 || raw[headerLen+1] != 0x12 {
 			t.Fatalf("%s 上行序列号应为小端", spec.Code)
 		}
-		// 下行帧序列号按大端回写，构造后验证解码
+		// 下行帧序列号同样按小端回写（与上行字节序一致），构造后验证解码
 		down := append([]byte(nil), raw...)
-		down[headerLen] = 0x12
-		down[headerLen+1] = 0x34
 		crc := CRC16Modbus(down[headerLen : len(down)-2])
 		down[len(down)-2] = byte(crc)
 		down[len(down)-1] = byte(crc >> 8)
