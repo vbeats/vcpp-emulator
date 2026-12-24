@@ -20,15 +20,15 @@ const emit = defineEmits<{ (e: 'change', key: ModuleKey): void }>()
       @click="emit('change', m.key)"
     >
       <span
-        class="w-7 h-7 rounded-lg grid place-items-center text-[13px] font-semibold"
+        class="w-7 h-7 rounded-lg grid place-items-center text-[14px] font-semibold"
         :class="m.key === active ? 'bg-gradient-to-br from-accent to-accent-2 text-white' : 'bg-ink-800 text-fg-soft'"
       >
         {{ m.short }}
       </span>
-      <span class="text-[11px] leading-none">{{ m.label }}</span>
+      <span class="text-[12px] leading-none">{{ m.label }}</span>
     </button>
 
     <div class="flex-1" />
-    <div class="mx-2 text-center text-[10px] text-mute leading-tight">vcpp<br />emulator</div>
+    <div class="mx-2 text-center text-[11px] text-mute leading-tight">vcpp<br />emulator</div>
   </nav>
 </template>

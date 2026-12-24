@@ -116,15 +116,19 @@ func TestSmokeServer(t *testing.T) {
 	model := spec.ParseBillingModel(expect(ykc.CmdBillingModelAck, 5*time.Second).Body)
 	t.Logf("计费模型：%s", model.Describe())
 
-	// 4. 申请启动充电
+	// 4. 申请启动充电（0x31 / 0xA5 不带交易流水号，平台在确认帧回传权威流水号）
 	tradeNo := fmt.Sprintf("%s01%s0001", pileNo, time.Now().Format("060102150405"))
 	send(spec.ApplyCmd, ykc.BuildApplyCharge(ykc.ApplyCharge{
-		TradeNo: tradeNo, PileNo: pileNo, GunNo: 1, StartType: ykc.StartTypeCard, CardNo: "88888888",
+		PileNo: pileNo, GunNo: 1, StartType: ykc.StartTypeCard, CardNo: "88888888",
 	}))
 	apply := ykc.ParseApplyChargeAck(expect(spec.ApplyAckCmd, 10*time.Second).Body)
-	t.Logf("启动确认：流水号 %s 鉴权标志 0x%02X 失败原因 %d", apply.TradeNo, apply.AuthFlag, apply.FailReason)
-	if apply.TradeNo != tradeNo {
-		t.Fatalf("流水号不匹配：期望 %s 实际 %s", tradeNo, apply.TradeNo)
+	t.Logf("启动确认：流水号 %q 鉴权标志 0x%02X 失败原因 %d", apply.TradeNo, apply.AuthFlag, apply.FailReason)
+	if apply.AuthFlag != 0x01 {
+		t.Fatalf("启动失败：鉴权标志 0x%02X 失败原因 %d", apply.AuthFlag, apply.FailReason)
+	}
+	// 平台当前实现可能回传全 0 流水号，此时模拟器沿用本地流水号
+	if meaningfulTradeNo(apply.TradeNo) {
+		tradeNo = apply.TradeNo
 	}
 
 	// 5. 实时数据

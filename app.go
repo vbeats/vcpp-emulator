@@ -315,6 +315,11 @@ func (a *App) SetPlug(pileID string, gun int, plugged bool) error {
 	return a.mgr.SetPlug(pileID, gun, plugged)
 }
 
+// SetFault 置故障 / 清除故障（充电桩枪）
+func (a *App) SetFault(pileID string, gun int, fault bool) error {
+	return a.mgr.SetFault(pileID, gun, fault)
+}
+
 // ---------------- 加油站 ----------------
 
 // GetFuelOptions 获取油号目录（含界面区分色）

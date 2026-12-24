@@ -19,6 +19,14 @@ includes:
   android: ./build/android/Taskfile.yml
 
 tasks:
+  wails:update:
+    summary: Align wails3 to the latest stable version (Go module + CLI + bindings)
+    cmds:
+      - go get github.com/wailsapp/wails/v3@latest
+      - go install github.com/wailsapp/wails/v3/cmd/wails3@latest
+      - go mod tidy
+      - wails3 generate bindings
+
   build:
     summary: Builds the application
     cmds:

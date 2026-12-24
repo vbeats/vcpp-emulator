@@ -172,3 +172,93 @@ func TestLoginBodyLength(t *testing.T) {
 		t.Fatalf("V2.1 登录应为 148B，实际 %d", n)
 	}
 }
+
+func TestApplyChargeBodyLength(t *testing.T) {
+	body := BuildApplyCharge(ApplyCharge{PileNo: "37000005270005", GunNo: 1, StartType: StartTypeCard, CardNo: "88888888"})
+	if n := len(body); n != 51 {
+		t.Fatalf("0x31 申请启动充电应为 51B（无交易流水号），实际 %d", n)
+	}
+	if ToHex(body[:7]) != "37000005270005" {
+		t.Fatalf("桩号编码错误: %s", ToHex(body[:7]))
+	}
+	if body[7] != 1 || body[8] != StartTypeCard {
+		t.Fatalf("枪号/启动方式编码错误: 枪号=%d 启动方式=%d", body[7], body[8])
+	}
+}
+
+func TestToWireCurrent(t *testing.T) {
+	if got := ToWireCurrent(250); got != 6500 {
+		t.Fatalf("250A 电流报文值应为 6500，实际 %d", got)
+	}
+	if got := ToWireCurrent(0); got != 4000 {
+		t.Fatalf("0A 电流报文值应为 4000，实际 %d", got)
+	}
+}
+
+func TestBmsFrameBodyLength(t *testing.T) {
+	tradeNo := "37000005270005012610092312558082"
+	pileNo := "37000005270005"
+	bms := BmsInfo{
+		BmsVersion: [3]byte{0x01, 0x01, 0x02}, BatteryType: 0x03,
+		RatedCapacity: 150, RatedVoltage: 400, Manufacturer: "CATL",
+		GroupNo: 1, ProduceYear: 2024, ProduceMonth: 1, ProduceDay: 1,
+		ChargeTimes: 0, Ownership: 0x01, BmsSoftVer: "BMS1.0.0",
+	}
+	if n := len(BuildHandshake(Handshake{BmsInfo: bms, TradeNo: tradeNo, PileNo: pileNo, GunNo: 1})); n != 73 {
+		t.Fatalf("0x15 充电握手应为 73B，实际 %d", n)
+	}
+	if n := len(BuildParamConfig(ParamConfig{TradeNo: tradeNo, PileNo: pileNo, GunNo: 1})); n != 45 {
+		t.Fatalf("0x17 参数配置应为 45B，实际 %d", n)
+	}
+	if n := len(BuildBmsQa(BmsQa{TradeNo: tradeNo, PileNo: pileNo, GunNo: 1})); n != 44 {
+		t.Fatalf("0x23 BMS需求应为 44B，实际 %d", n)
+	}
+	if n := len(BuildBmsStatus(BmsStatus{TradeNo: tradeNo, PileNo: pileNo, GunNo: 1, MaxCellNo: 1, MaxTempNo: 1, MinTempNo: 1})); n != 31 {
+		t.Fatalf("0x25 BMS信息应为 31B，实际 %d", n)
+	}
+	if n := len(BuildChargeFinish(ChargeFinish{TradeNo: tradeNo, PileNo: pileNo, GunNo: 1})); n != 39 {
+		t.Fatalf("0x19 充电结束应为 39B，实际 %d", n)
+	}
+	if n := len(BuildBmsStop(tradeNo, pileNo, 1, 0x01, 0x0001, 0x01)); n != 28 {
+		t.Fatalf("0x1D BMS中止应为 28B，实际 %d", n)
+	}
+	if n := len(BuildMotorStop(tradeNo, pileNo, 1, 0x01, 0x0001, 0x01)); n != 28 {
+		t.Fatalf("0x21 充电机中止应为 28B，实际 %d", n)
+	}
+	if n := len(BuildError(tradeNo, pileNo, 1, [8]byte{})); n != 32 {
+		t.Fatalf("0x1B 错误报文应为 32B，实际 %d", n)
+	}
+	if n := len(BuildMotorStart(MotorStart{BmsInfo: bms, TradeNo: tradeNo, PileNo: pileNo, GunNo: 1})); n != 83 {
+		t.Fatalf("0x4F 充电机启动完成应为 83B，实际 %d", n)
+	}
+	if n := len(BuildVinUpload(pileNo, 1, "LSVAU2180N2183294", time.Now())); n != 32 {
+		t.Fatalf("0xA9 VIN上报应为 32B，实际 %d", n)
+	}
+	if n := len(BuildDeviceError(DeviceError{PileNo: pileNo, GunNo: 1, ErrorType: 0x04, ErrorCode: 0x0001})); n != 18 {
+		t.Fatalf("0x50 设备故障应为 18B，实际 %d", n)
+	}
+	if n := len(BuildLockUp(pileNo, 1, 0, 0, 0, 0)); n != 16 {
+		t.Fatalf("0x61 地锁数据应为 16B，实际 %d", n)
+	}
+	if n := len(BuildQrSendAck(pileNo, 1, 0x01)); n != 9 {
+		t.Fatalf("0x9B 二维码应答应为 9B，实际 %d", n)
+	}
+}
+
+func TestDeepValleyTrade(t *testing.T) {
+	rec := TradeRecord{
+		TradeNo: "37000005270005012610092312558082",
+		PileNo:  "37000005270005",
+		GunNo:   1,
+		Rates:   []RateAmount{{}, {}, {}, {}, {}},
+	}
+	if n := len(buildTradeV15DeepValley(rec)); n != 174 {
+		t.Fatalf("0xB3 交易记录(深谷)应为 174B，实际 %d", n)
+	}
+	if cmd := (&specV15).TradeCmdFor(5); cmd != CmdTradeDeepValley {
+		t.Fatalf("V1.5 深谷交易帧应为 0xB3，实际 0x%02X", cmd)
+	}
+	if cmd := (&specV15).TradeCmdFor(4); cmd != CmdTradeUp {
+		t.Fatalf("V1.5 普通交易帧应为 0x3B，实际 0x%02X", cmd)
+	}
+}

@@ -185,6 +185,23 @@ func (m *Manager) SetPlug(pileID string, gun int, plugged bool) error {
 	return nil
 }
 
+// SetFault 置故障 / 清除故障（充电桩枪）。故障会触发设备故障上送（V2.1 0x50，V1.x 0x1B），
+// 充电中注入故障会中止充电并上送充电结束 / 交易记录。
+func (m *Manager) SetFault(pileID string, gun int, fault bool) error {
+	p := m.get(pileID)
+	if p == nil {
+		return fmt.Errorf("桩不存在: %s", pileID)
+	}
+	kind := cmdClearFault
+	if fault {
+		kind = cmdFault
+	}
+	if !p.Submit(command{kind: kind, gun: gun}) {
+		return fmt.Errorf("指令队列繁忙，请稍后重试")
+	}
+	return nil
+}
+
 // Snapshot 获取全部桩状态快照
 func (m *Manager) Snapshot() []PileView {
 	m.mu.RLock()

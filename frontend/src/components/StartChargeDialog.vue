@@ -111,81 +111,81 @@ const submit = () => {
   <div v-if="open" class="fixed inset-0 z-50 grid place-items-center bg-black/25 backdrop-blur-sm" @click.self="emit('close')">
     <div class="panel glow w-[460px] p-4 space-y-3">
       <div class="flex items-center gap-2">
-        <span class="text-[13px] font-semibold">启动充电</span>
-        <span class="text-[11px] text-mute font-mono">{{ pileNo }} · 枪 {{ gunNo }}</span>
+        <span class="text-[14px] font-semibold">启动充电</span>
+        <span class="text-[12px] text-mute font-mono">{{ pileNo }} · 枪 {{ gunNo }}</span>
       </div>
 
       <div class="grid grid-cols-2 gap-2.5">
         <label class="block">
-          <span class="text-[11px] text-mute">启动方式</span>
-          <select v-model.number="startType" class="mt-1 w-full px-2.5 py-1.5 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[12px]">
+          <span class="text-[12px] text-mute">启动方式</span>
+          <select v-model.number="startType" class="mt-1 w-full px-2.5 py-1.5 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[13px]">
             <option :value="1">刷卡</option>
             <option :value="3">VIN</option>
           </select>
         </label>
         <label v-if="startType === 1" class="block">
-          <span class="text-[11px] text-mute">卡号</span>
-          <input v-model="cardNo" class="mt-1 w-full px-2.5 py-1.5 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 font-mono text-[12px]" />
+          <span class="text-[12px] text-mute">卡号</span>
+          <input v-model="cardNo" class="mt-1 w-full px-2.5 py-1.5 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 font-mono text-[13px]" />
         </label>
         <label v-else class="block">
-          <span class="text-[11px] text-mute">VIN</span>
-          <input v-model="vin" class="mt-1 w-full px-2.5 py-1.5 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 font-mono text-[12px]" />
+          <span class="text-[12px] text-mute">VIN</span>
+          <input v-model="vin" class="mt-1 w-full px-2.5 py-1.5 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 font-mono text-[13px]" />
         </label>
         <label class="block">
-          <span class="text-[11px] text-mute">电池容量 kWh</span>
-          <input v-model.number="batteryKwh" type="number" class="mt-1 w-full px-2.5 py-1.5 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[12px]" />
+          <span class="text-[12px] text-mute">电池容量 kWh</span>
+          <input v-model.number="batteryKwh" type="number" class="mt-1 w-full px-2.5 py-1.5 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[13px]" />
         </label>
         <label class="block">
-          <span class="text-[11px] text-mute">起始 SOC %</span>
-          <input v-model.number="startSoc" type="number" class="mt-1 w-full px-2.5 py-1.5 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[12px]" />
+          <span class="text-[12px] text-mute">起始 SOC %</span>
+          <input v-model.number="startSoc" type="number" class="mt-1 w-full px-2.5 py-1.5 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[13px]" />
         </label>
         <label class="block">
-          <span class="text-[11px] text-mute">最高允许电压 V</span>
-          <input v-model.number="maxVoltage" type="number" class="mt-1 w-full px-2.5 py-1.5 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[12px]" />
+          <span class="text-[12px] text-mute">最高允许电压 V</span>
+          <input v-model.number="maxVoltage" type="number" class="mt-1 w-full px-2.5 py-1.5 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[13px]" />
         </label>
         <label class="block">
-          <span class="text-[11px] text-mute">最高允许电流 A</span>
-          <input v-model.number="maxCurrent" type="number" class="mt-1 w-full px-2.5 py-1.5 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[12px]" />
+          <span class="text-[12px] text-mute">最高允许电流 A</span>
+          <input v-model.number="maxCurrent" type="number" class="mt-1 w-full px-2.5 py-1.5 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[13px]" />
         </label>
       </div>
 
       <div class="rounded-lg border border-line bg-ink-850 p-2.5 space-y-2">
-        <div class="text-[11px] text-mute">充电目标（达标后自动停止并上送交易记录）</div>
+        <div class="text-[12px] text-mute">充电目标（达标后自动停止并上送交易记录）</div>
         <div class="flex items-center gap-2">
-          <select v-model="mode" class="px-2 py-1 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[12px]">
+          <select v-model="mode" class="px-2 py-1 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[13px]">
             <option v-for="m in MODE_OPTIONS" :key="m.value" :value="m.value">{{ m.label }}</option>
           </select>
           <input
             v-if="mode === 'amount'"
             v-model.number="amount"
             type="number"
-            class="flex-1 px-2.5 py-1 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[12px]"
+            class="flex-1 px-2.5 py-1 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[13px]"
           />
           <input
             v-else-if="mode === 'time'"
             v-model.number="minute"
             type="number"
-            class="flex-1 px-2.5 py-1 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[12px]"
+            class="flex-1 px-2.5 py-1 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[13px]"
           />
           <input
             v-else-if="mode === 'energy'"
             v-model.number="energy"
             type="number"
-            class="flex-1 px-2.5 py-1 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[12px]"
+            class="flex-1 px-2.5 py-1 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[13px]"
           />
           <input
             v-else
             v-model.number="soc"
             type="number"
-            class="flex-1 px-2.5 py-1 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[12px]"
+            class="flex-1 px-2.5 py-1 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 text-[13px]"
           />
-          <span class="text-[11px] text-mute w-10">{{ unit }}</span>
+          <span class="text-[12px] text-mute w-10">{{ unit }}</span>
         </div>
       </div>
 
       <div class="flex justify-end gap-2 pt-1">
-        <button class="px-3 py-1.5 rounded-md border border-line text-[12px] text-mute hover:text-fg transition" @click="emit('close')">取消</button>
-        <button class="px-3 py-1.5 rounded-md border border-accent/50 text-[12px] text-accent hover:bg-accent/10 transition" @click="submit">启动</button>
+        <button class="px-3 py-1.5 rounded-md border border-line text-[13px] text-mute hover:text-fg transition" @click="emit('close')">取消</button>
+        <button class="px-3 py-1.5 rounded-md border border-accent/50 text-[13px] text-accent hover:bg-accent/10 transition" @click="submit">启动</button>
       </div>
     </div>
   </div>

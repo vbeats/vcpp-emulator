@@ -47,6 +47,8 @@ const versions = ref<VersionOption[]>([])
 const logDir = ref('')
 const selectedId = ref('')
 const gasSelectedId = ref('')
+// 日志面板折叠：收起后主界面获得更多横向空间，适配较窄窗口
+const logCollapsed = ref(false)
 
 // 弹窗状态
 const pileForm = ref<{ open: boolean; editing: PileConfig | null }>({ open: false, editing: null })
@@ -238,6 +240,17 @@ const setPlug = async (gun: number, plugged: boolean) => {
   if (!pile) return
   try {
     await api.setPlug(pile.id, gun, plugged)
+    await refreshPiles()
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), false)
+  }
+}
+
+const setFault = async (gun: number, fault: boolean) => {
+  const pile = selected.value
+  if (!pile) return
+  try {
+    await api.setFault(pile.id, gun, fault)
     await refreshPiles()
   } catch (e) {
     toast(e instanceof Error ? e.message : String(e), false)
@@ -472,6 +485,7 @@ onBeforeUnmount(() => {
             @start="chargeForm = { open: true, gunNo: $event }"
             @stop="stopCharge"
             @plug="setPlug"
+            @fault="setFault"
           />
         </div>
       </template>
@@ -504,8 +518,17 @@ onBeforeUnmount(() => {
         </div>
       </template>
 
-      <div class="w-[420px] shrink-0">
-        <LogPanel :logs="logs" :log-dir="logDir" />
+      <button
+        v-if="logCollapsed"
+        class="panel flex w-9 shrink-0 flex-col items-center justify-center gap-2 cursor-pointer text-mute hover:text-accent-2 transition"
+        title="展开日志面板"
+        @click="logCollapsed = false"
+      >
+        <span class="text-[13px] font-semibold tracking-widest" style="writing-mode: vertical-rl">通信日志</span>
+        <span class="text-[14px] leading-none">‹</span>
+      </button>
+      <div v-else class="w-[380px] shrink-0 min-w-0">
+        <LogPanel :logs="logs" :log-dir="logDir" @collapse="logCollapsed = true" />
       </div>
     </div>
 
@@ -556,7 +579,7 @@ onBeforeUnmount(() => {
       <div
         v-for="t in toasts"
         :key="t.id"
-        class="panel px-3 py-2 text-[12px] border"
+        class="panel px-3 py-2 text-[13px] border"
         :class="t.ok ? 'border-accent/40 text-accent' : 'border-rose-400/50 text-rose-600'"
       >
         {{ t.text }}

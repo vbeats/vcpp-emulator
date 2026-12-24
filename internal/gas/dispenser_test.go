@@ -173,12 +173,12 @@ func TestGenerateDispensersNumbering(t *testing.T) {
 	}
 }
 
-// TestMqttTopicPlaceholder 推送 topic 中的占位符替换为实际机号 / 枪号
-func TestMqttTopicPlaceholder(t *testing.T) {
-	cfg := store.DefaultMqtt()
-	got := mqttTopic(cfg.TopicProgress, FuelProgress{DispenserNo: "02", NozzleNo: "3"})
-	if got != "vcpp/gas/02/nozzle/3/progress" {
-		t.Fatalf("topic 占位符替换错误: %s", got)
+// TestRabbitRoutingKeyPlaceholder 路由键中的占位符替换为实际机号 / 枪号
+func TestRabbitRoutingKeyPlaceholder(t *testing.T) {
+	cfg := store.DefaultRabbitMQ()
+	got := rabbitRoutingKey(cfg.RoutingKeyProgress, FuelProgress{DispenserNo: "02", NozzleNo: "3"})
+	if got != "vcpp.gas.02.3.progress" {
+		t.Fatalf("路由键占位符替换错误: %s", got)
 	}
 }
 
@@ -225,22 +225,22 @@ func TestPushOrderRecorded(t *testing.T) {
 	}
 }
 
-// TestPushChannelTarget mqtt / http 通道分别给出 topic 与完整 URL
+// TestPushChannelTarget rabbitmq / http 通道分别给出路由键与完整 URL
 func TestPushChannelTarget(t *testing.T) {
 	gas := store.DefaultGas()
-	mqtt := NewPusher(gas, func(PushMessage) {})
-	if mqtt.Channel() != ChannelMqtt {
-		t.Fatalf("通道标识错误: %s", mqtt.Channel())
+	rabbit := NewPusher(gas, func(PushMessage) {})
+	if rabbit.Channel() != ChannelRabbit {
+		t.Fatalf("通道标识错误: %s", rabbit.Channel())
 	}
 
-	var mqttMsg PushMessage
-	mqtt.PushProgress(FuelProgress{DispenserNo: "01", NozzleNo: "2"})
-	mqtt.(*mqttPusher).emit = func(p PushMessage) { mqttMsg = p }
-	if err := mqtt.PushProgress(FuelProgress{DispenserNo: "01", NozzleNo: "2"}); !errors.Is(err, ErrNotImplemented) {
+	var rabbitMsg PushMessage
+	rabbit.PushProgress(FuelProgress{DispenserNo: "01", NozzleNo: "2"})
+	rabbit.(*rabbitmqPusher).emit = func(p PushMessage) { rabbitMsg = p }
+	if err := rabbit.PushProgress(FuelProgress{DispenserNo: "01", NozzleNo: "2"}); !errors.Is(err, ErrNotImplemented) {
 		t.Fatalf("推送通道尚未实装，应返回 ErrNotImplemented，实际 %v", err)
 	}
-	if mqttMsg.Target != "vcpp/gas/01/nozzle/2/progress" {
-		t.Fatalf("MQTT topic 错误: %s", mqttMsg.Target)
+	if rabbitMsg.Target != "vcpp.gas.01.2.progress" {
+		t.Fatalf("RabbitMQ 路由键错误: %s", rabbitMsg.Target)
 	}
 
 	gasHTTP := gas

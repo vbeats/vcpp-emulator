@@ -20,6 +20,7 @@ const (
 	CmdBillingVerifyAck     byte = 0x06 // 计费模型验证应答 ⬇️
 	CmdBillingModel         byte = 0x09 // 计费模型请求 ⬆️
 	CmdBillingModelAck      byte = 0x0A // 计费模型请求应答 ⬇️
+	CmdBillingModelAckDV    byte = 0x0B // 计费模型请求应答（深谷）⬇️
 	CmdReadRealTime         byte = 0x12 // 读取实时监测数据 ⬇️
 	CmdRealTimeData         byte = 0x13 // 上传实时监测数据 ⬆️
 	CmdHandshake            byte = 0x15 // 充电握手 ⬆️
@@ -28,6 +29,8 @@ const (
 	CmdError                byte = 0x1B // 错误报文 ⬆️
 	CmdBmsStop              byte = 0x1D // 充电阶段 BMS 中止 ⬆️
 	CmdMotorStop            byte = 0x21 // 充电阶段充电机中止 ⬆️
+	CmdBmsQa                byte = 0x23 // 充电过程 BMS 需求 & 充电机输出 ⬆️
+	CmdBmsStatus            byte = 0x25 // 充电过程 BMS 信息 ⬆️
 	CmdApplyCharge          byte = 0x31 // 申请启动充电 ⬆️（V1.5~V1.7）
 	CmdApplyChargeAck       byte = 0x32 // 确认启动充电 ⬇️
 	CmdRemoteChargeAck      byte = 0x33 // 远程启机命令回复 ⬆️
@@ -47,6 +50,8 @@ const (
 	CmdCardQuery            byte = 0x48 // 离线卡数据查询 ⬇️
 	CmdDeviceError          byte = 0x50 // 设备故障上送 ⬆️（V2.1）
 	CmdDeviceErrorAck       byte = 0x49 // 设备故障上送回复确认 ⬇️
+	CmdDeviceErrorResetAck  byte = 0x4A // 设备故障复位上送回复确认 ⬇️
+	CmdDeviceErrorReset     byte = 0x4B // 设备故障复位上送 ⬆️
 	CmdTradeLogAck          byte = 0x4C // 交易记录召唤确认 ⬆️
 	CmdTradeLog             byte = 0x4D // 交易记录召唤 ⬇️
 	CmdMotorStart           byte = 0x4F // 充电机启动完成 ⬆️（V2.1）
@@ -57,6 +62,8 @@ const (
 	CmdTimeSync             byte = 0x56 // 对时设置 ⬇️
 	CmdBillingSettingAck    byte = 0x57 // 计费模型设置应答 ⬆️
 	CmdBillingSetting       byte = 0x58 // 计费模型设置 ⬇️
+	CmdBillingSettingDV     byte = 0x85 // 计费模型设置（深谷）⬇️
+	CmdTradeDeepValley      byte = 0xB3 // 交易记录（深谷）⬆️
 	CmdMaxPowerAck          byte = 0x59 // 默认最大功率下发应答 ⬆️
 	CmdMaxPower             byte = 0x60 // 默认最大功率下发 ⬇️
 	CmdQrSettingAck         byte = 0x5A // 二维码设置应答 ⬆️
@@ -76,12 +83,19 @@ const (
 	CmdKeyUpdate            byte = 0x96 // 密钥更新 ⬇️
 	CmdLogAck               byte = 0x97 // 日志召唤应答 ⬆️
 	CmdLog                  byte = 0x98 // 日志召唤 ⬇️
+	CmdParallelCharge       byte = 0xA1 // 申请并充充电 ⬆️
+	CmdParallelChargeAck    byte = 0xA2 // 确认并充启动充电 ⬇️
+	CmdRemoteParallelAck    byte = 0xA3 // 远程并充启机命令回复 ⬆️
+	CmdRemoteParallel       byte = 0xA4 // 远程控制并充启机 ⬇️
 	CmdApplyCharge2         byte = 0xA5 // 申请启动充电 ⬆️（V1.8+）
 	CmdApplyCharge2Ack      byte = 0xA6 // 确认启动充电 ⬇️
 	CmdRemoteCharge2Ack     byte = 0xA7 // 远程启机命令回复 ⬆️（V1.8+）
 	CmdRemoteCharge2        byte = 0xA8 // 远程控制启机 ⬇️
 	CmdVinUpload            byte = 0xA9 // VIN 上报 ⬆️（V2.1）
 	CmdVinUploadAck         byte = 0xAA // VIN 上报确认 ⬇️
+	CmdQrSendAck            byte = 0x9B // 桩应答平台下发二维码 ⬆️（V1.6 补充）
+	CmdQrSend               byte = 0x9C // 平台下发二维码 ⬇️（V1.6 补充）
+	CmdQrSend2              byte = 0x9E // 平台下发二维码（带桩编号）⬇️（V1.6 补充）
 	CmdQrPrefix             byte = 0xF0 // 二维码前缀下发 ⬇️（V1.5 补充）
 	CmdQrPrefixAck          byte = 0xF1 // 二维码前缀应答 ⬆️
 )
@@ -103,7 +117,7 @@ func CmdDesc(cmd byte) string {
 		return "计费模型验证应答"
 	case CmdBillingModel:
 		return "计费模型请求"
-	case CmdBillingModelAck:
+	case CmdBillingModelAck, CmdBillingModelAckDV:
 		return "计费模型请求应答"
 	case CmdReadRealTime:
 		return "读取实时监测数据"
@@ -121,10 +135,22 @@ func CmdDesc(cmd byte) string {
 		return "充电阶段BMS中止"
 	case CmdMotorStop:
 		return "充电阶段充电机中止"
+	case CmdBmsQa:
+		return "充电过程BMS需求与充电机输出"
+	case CmdBmsStatus:
+		return "充电过程BMS信息"
 	case CmdApplyCharge, CmdApplyCharge2:
 		return "申请启动充电"
 	case CmdApplyChargeAck, CmdApplyCharge2Ack:
 		return "确认启动充电"
+	case CmdParallelCharge:
+		return "申请并充充电"
+	case CmdParallelChargeAck:
+		return "确认并充启动充电"
+	case CmdRemoteParallelAck:
+		return "远程并充启机命令回复"
+	case CmdRemoteParallel:
+		return "远程控制并充启机"
 	case CmdRemoteChargeAck, CmdRemoteCharge2Ack:
 		return "远程启机命令回复"
 	case CmdRemoteCharge, CmdRemoteCharge2:
@@ -133,7 +159,7 @@ func CmdDesc(cmd byte) string {
 		return "远程停机命令回复"
 	case CmdRemoteStop:
 		return "远程停机"
-	case CmdTradeUp, CmdTradeUp2:
+	case CmdTradeUp, CmdTradeUp2, CmdTradeDeepValley:
 		return "交易记录"
 	case CmdTradeAck:
 		return "交易记录确认"
@@ -157,6 +183,10 @@ func CmdDesc(cmd byte) string {
 		return "设备故障上送"
 	case CmdDeviceErrorAck:
 		return "设备故障回复确认"
+	case CmdDeviceErrorReset:
+		return "设备故障复位上送"
+	case CmdDeviceErrorResetAck:
+		return "设备故障复位回复确认"
 	case CmdTradeLogAck:
 		return "交易记录召唤确认"
 	case CmdTradeLog:
@@ -175,7 +205,7 @@ func CmdDesc(cmd byte) string {
 		return "对时设置"
 	case CmdBillingSettingAck:
 		return "计费模型设置应答"
-	case CmdBillingSetting:
+	case CmdBillingSetting, CmdBillingSettingDV:
 		return "计费模型设置"
 	case CmdMaxPowerAck:
 		return "最大功率下发应答"
@@ -219,6 +249,10 @@ func CmdDesc(cmd byte) string {
 		return "VIN 上报"
 	case CmdVinUploadAck:
 		return "VIN 上报确认"
+	case CmdQrSendAck:
+		return "桩应答平台下发二维码"
+	case CmdQrSend, CmdQrSend2:
+		return "平台下发二维码"
 	case CmdQrPrefix:
 		return "二维码前缀下发"
 	case CmdQrPrefixAck:

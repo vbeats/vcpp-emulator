@@ -7,7 +7,7 @@
   它模拟协议的**设备端**；对端平台服务端实现见：<https://github.com/vbeats/vcpp>
 - **加油站（加油机）**：模拟加油机油枪的提枪 / 加油 / 挂枪结算流程，支持自动生成油机与油枪、
   按油号区分油品与颜色、统一油价、定额 / 定量自动停枪，并将加油进度与加油订单数据
-  以 MQTT 或 HTTP POST JSON 形式对外推送（推送通道已预留，当前版本暂不实际外发）。
+  以 RabbitMQ 或 HTTP POST JSON 形式对外推送（推送通道已预留，当前版本暂不实际外发）。
 
 开发约定（AI 编码助手必读）见 [AGENTS.md](AGENTS.md)。
 
@@ -52,10 +52,10 @@
   - `emu.Pile → 日志总线 → 前端 log 事件 + 日志文件`
   - `emu.Manager` 快照经 300ms 节流后由 `App 服务层` 以 `state` 事件推送前端
 - **加油站主链路**：
-  `Vue 3 界面 → App 服务层 → gas.Manager → gas.Dispenser → 数据推送通道（none / mqtt / http）`
+  `Vue 3 界面 → App 服务层 → gas.Manager → gas.Dispenser → 数据推送通道（none / rabbitmq / http）`
   - `gas.Dispenser → 日志总线`：运行日志
   - 油机无启用 / 停用状态，配置中存在即投入运行；加油量与金额只按枪展示
-  - 推送通道已预留（topic / 接口按配置拼接），实际外发待后续版本接入
+  - 推送通道已预留（RabbitMQ 路由键 / HTTP 接口按配置拼接），实际外发待后续版本接入
 - **公共设施**：`App 服务层 ↔ 配置持久化（data/config.yml 原子替换）`、`App 服务层 → 日志总线`
 - 对端平台服务端实现：<https://github.com/vbeats/vcpp>
 
@@ -103,7 +103,7 @@ npm run build      # vue-tsc 类型检查 + vite 打包
 
 ### 加油站模块
 
-- **数据推送配置（全站公共）**：推送形式（不推送 / MQTT / HTTP）与各油价均为油站公共资源，
+- **数据推送配置（全站公共）**：推送形式（不推送 / RabbitMQ / HTTP）与各油价均为油站公共资源，
   所有油机共用，入口在左侧「推送配置」，不按单台油机分别配置
 - **油机批量生成**：在侧栏指定油机台数与每台枪数，一键生成；油机号 `01 / 02 ...`，
   每台油机的枪号固定从 `1` 开始递增（`1 ~ x`），编号字段均为字符串类型；
@@ -115,7 +115,7 @@ npm run build      # vue-tsc 类型检查 + vite 打包
   加油量与金额只在每把枪的区块展示，油机层面不做汇总
 - **油机状态**：油机没有启用 / 停用状态，配置中存在即随应用启动投入运行
 - **数据推送**：加油过程进度与加油完成订单数据均支持推送，字段含枪号、升数（4 位小数）、
-  金额（2 位小数）、泵码（4 位小数）、单价（2 位小数）等；推送通道（MQTT topic / HTTP 接口）
+  金额（2 位小数）、泵码（4 位小数）、单价（2 位小数）等；推送通道（RabbitMQ 路由键 / HTTP 接口）
   已按配置预留，实际外发待后续版本接入
 
 ## 连接与退出
@@ -172,16 +172,16 @@ last-start-charge:          # 最近一次「启动充电」表单填写内容�
         energy: 20
         soc: 90
 gas:                        # 加油站（全站公共配置，所有油机共用）
-    push-mode: mqtt         # none / mqtt / http
-    mqtt:                   # MQTT 推送（18083 为 EMQX 控制台端口，连接默认 1883）
-        broker: 10.88.0.81
-        port: 1883
-        client-id: vcpp-emulator-gas
-        username: admin
-        password: admin123456
-        topic-progress: vcpp/gas/{dispenser}/nozzle/{nozzle}/progress
-        topic-order: vcpp/gas/{dispenser}/nozzle/{nozzle}/order
-        qos: 1
+    push-mode: rabbitmq     # none / rabbitmq / http
+    rabbitmq:               # RabbitMQ 推送（AMQP 端口，默认 5672）
+        host: 10.88.0.81
+        port: 5672
+        username: guest
+        password: guest
+        vhost: /
+        exchange: vcpp.gas
+        routing-key-progress: vcpp.gas.{dispenser}.{nozzle}.progress
+        routing-key-order: vcpp.gas.{dispenser}.{nozzle}.order
     http:                   # HTTP POST JSON 推送
         base-url: http://10.88.0.81:18083
         path-progress: /api/gas/fuel/progress

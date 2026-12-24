@@ -8,7 +8,7 @@ export type {
   GasConfig,
   DispenserConfig,
   NozzleConfig,
-  MqttConfig,
+  RabbitMQConfig,
   HTTPPushConfig,
   FuelOption,
   FuelPrice,

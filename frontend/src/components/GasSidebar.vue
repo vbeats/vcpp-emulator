@@ -30,18 +30,18 @@ const genNozzles = ref(props.dispensers[0]?.nozzleCount || 2)
 <template>
   <aside class="panel flex flex-col h-full min-h-0 w-[248px] shrink-0">
     <header class="flex items-center gap-2 px-3 py-2 border-b border-line">
-      <span class="text-[12px] font-semibold">加油机</span>
-      <span class="text-[10px] text-mute">{{ props.dispensers.length }}</span>
+      <span class="text-[13px] font-semibold">加油机</span>
+      <span class="text-[11px] text-mute">{{ props.dispensers.length }}</span>
       <div class="flex-1" />
       <button
-        class="px-2 py-0.5 rounded-md border border-line text-[11px] text-mute hover:text-fg transition"
+        class="px-2 py-0.5 rounded-md border border-line text-[12px] text-mute hover:text-fg transition"
         title="数据推送配置（全站公共）"
         @click="emit('config')"
       >
         推送配置
       </button>
       <button
-        class="px-2 py-0.5 rounded-md border border-accent/40 text-[11px] text-accent hover:bg-accent/10 transition"
+        class="px-2 py-0.5 rounded-md border border-accent/40 text-[12px] text-accent hover:bg-accent/10 transition"
         @click="emit('add')"
       >
         + 新增
@@ -58,10 +58,10 @@ const genNozzles = ref(props.dispensers[0]?.nozzleCount || 2)
       >
         <div class="flex items-center gap-2">
           <span class="w-1.5 h-1.5 rounded-full shrink-0" :class="st(d.status).dot" />
-          <span class="font-mono text-[12px] truncate flex-1">{{ d.dispenserNo }}</span>
-          <span class="text-[10px] text-mute">{{ st(d.status).text }}</span>
+          <span class="font-mono text-[13px] truncate flex-1">{{ d.dispenserNo }}</span>
+          <span class="text-[11px] text-mute">{{ st(d.status).text }}</span>
         </div>
-        <div class="mt-1 flex items-center gap-1.5 text-[10px] text-mute">
+        <div class="mt-1 flex items-center gap-1.5 text-[11px] text-mute">
           <span>{{ d.nozzleCount }} 枪</span>
           <span
             v-for="n in d.nozzles ?? []"
@@ -72,23 +72,23 @@ const genNozzles = ref(props.dispensers[0]?.nozzleCount || 2)
             {{ n.fuelCode }}
           </span>
         </div>
-        <div v-if="fuelingCount(d)" class="mt-1 text-[10px] text-accent">加油 {{ fuelingCount(d) }}</div>
+        <div v-if="fuelingCount(d)" class="mt-1 text-[11px] text-accent">加油 {{ fuelingCount(d) }}</div>
         <div class="mt-1.5 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition">
-          <button class="px-1.5 py-0.5 rounded border border-line text-[10px] hover:text-fg" @click.stop="emit('edit', d)">编辑</button>
-          <button class="px-1.5 py-0.5 rounded border border-line text-[10px] text-rose-600 hover:border-rose-400/60" @click.stop="emit('remove', d.id)">
+          <button class="px-1.5 py-0.5 rounded border border-line text-[11px] hover:text-fg" @click.stop="emit('edit', d)">编辑</button>
+          <button class="px-1.5 py-0.5 rounded border border-line text-[11px] text-rose-600 hover:border-rose-400/60" @click.stop="emit('remove', d.id)">
             删除
           </button>
         </div>
       </div>
 
-      <div v-if="!props.dispensers.length" class="px-2 py-8 text-center text-[11px] text-mute">
+      <div v-if="!props.dispensers.length" class="px-2 py-8 text-center text-[12px] text-mute">
         暂无加油机，点击「+ 新增」添加
       </div>
     </div>
 
     <!-- 批量生成油机：台数 × 每台枪数，枪号自动按 1 ~ x 排列 -->
     <footer class="border-t border-line px-2.5 py-2 space-y-1.5">
-      <div class="flex items-center gap-2 text-[11px] text-mute">
+      <div class="flex items-center gap-2 text-[12px] text-mute">
         <span>台数</span>
         <input
           v-model.number="genCount"
@@ -108,7 +108,7 @@ const genNozzles = ref(props.dispensers[0]?.nozzleCount || 2)
         <span>枪</span>
       </div>
       <button
-        class="w-full px-2.5 py-1 rounded-md border border-accent/50 text-[11px] text-accent hover:bg-accent/10 transition"
+        class="w-full px-2.5 py-1 rounded-md border border-accent/50 text-[12px] text-accent hover:bg-accent/10 transition"
         title="按台数与每台枪数重新生成油机列表（覆盖现有列表）"
         @click="emit('generate', genCount, genNozzles)"
       >

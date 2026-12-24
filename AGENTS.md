@@ -11,7 +11,7 @@
    它模拟的是协议的**设备端**，对端平台服务端实现见：<https://github.com/vbeats/vcpp>
 2. **加油站（加油机）**：单进程模拟多台加油机、每机多把油枪，维护「提枪 → 加油 → 挂枪结算」状态机，
    支持批量生成油机油枪、按油号区分油品与颜色、统一油价、定额 / 定量自动停枪，
-   并将加油进度与加油订单以 MQTT 或 HTTP POST JSON 形式推送（通道已预留，实际外发未实现）。
+   并将加油进度与加油订单以 RabbitMQ 或 HTTP POST JSON 形式推送（通道已预留，实际外发未实现）。
    油机**没有启用 / 停用状态**，配置中存在即投入运行；加油量与金额**只按枪展示**，油机层面不做汇总。
 
 协议文档（云快充 1.4 / 1.5 / 1.6 / 1.7 / 1.8.1 / 2.1）放在 `doc/云快充/`（PDF + Markdown 摘录）。
@@ -30,6 +30,7 @@
 - 升级依赖后必须重新生成前端绑定并完整构建验证（见「构建与验证」）。
 - 升级 `wails` 时**同步升级 Go 模块与 `wails3` CLI**（`go get github.com/wailsapp/wails/v3@vX.Y.Z` +
   `go install github.com/wailsapp/wails/v3/cmd/wails3@vX.Y.Z`），并重新生成绑定；两者版本不一致会出现生成产物不匹配。
+  一键对齐最新稳定版（Go 模块 + CLI + 绑定，`@latest` 只取正式版、不含 nightly）：`task wails:update`。
 - **TypeScript 固定在 5.9.x**：`vue-tsc@3.x` 依赖 `typescript/lib/tsc` 子路径，TypeScript 7 已移除该导出，
   升级 TS 7 会导致 `vue-tsc` 直接抛 `ERR_PACKAGE_PATH_NOT_EXPORTED`；待 vue-tsc 适配后再升级。
 
@@ -96,7 +97,7 @@ cd frontend && npm run build
 - **`internal/gas`（加油站模拟器核心）**：
   - `Manager` 负责油机实例生命周期、推送通道重建与订单历史（最近 50 条）；
   - `Dispenser` 每台油机一个事件循环 goroutine，按 1 秒步长推进各枪加油过程；
-  - `Pusher` 为数据推送抽象（`none` / `mqtt` / `http`），当前实现只回传待推送内容，
+  - `Pusher` 为数据推送抽象（`none` / `rabbitmq` / `http`），当前实现只回传待推送内容，
     实际网络发送返回 `ErrNotImplemented`，调用方需忽略该错误；
   - 油价、油号目录统一由 `store.GasConfig.Prices` / `store.FuelOptions()` 提供，油号为字符串。
 - **`internal/logger`**：环形缓冲固定 100 条，异步队列 4096，**队列满则丢弃**，绝不阻塞业务协程。
@@ -143,8 +144,8 @@ cd frontend && npm run build
   - 服务端配置（地址 / 端口 / 版本）与桩配置由 `App.SaveConfig` 写入配置文件；
   - 「启动充电」表单（启动方式、卡号 / VIN、电池容量、起始 SOC、最高电压 / 电流、四种充电目标）
     在每次 `StartCharge` 时写入 `AppConfig.LastStartCharge`，下次打开表单回填。
-  - 加油站配置由 `App.SaveConfig` 全站统一写入 `AppConfig.Gas`：数据推送形式、MQTT 服务器 /
-    客户端与 topic、HTTP 接口基址与路径、油价、推送周期、油箱容积，以及各油机油号；
+  - 加油站配置由 `App.SaveConfig` 全站统一写入 `AppConfig.Gas`：数据推送形式、RabbitMQ 服务器 /
+    交换机与路由键、HTTP 接口基址与路径、油价、推送周期、油箱容积，以及各油机油号；
     「开始加油」表单（加油方式、卡号、车牌）在每次 `StartFuel` 时写入
     `AppConfig.Gas.LastStartFuel`，下次打开表单回填。
   - 油机台数与每台枪数属于「批量生成」的界面输入，**不持久化**（生成结果落在

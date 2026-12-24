@@ -54,14 +54,14 @@ const save = () => {
 <template>
   <header class="panel flex items-center gap-3 px-3.5 py-2.5 mb-3 shrink-0">
     <div class="flex items-center gap-2">
-      <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-accent to-accent-2 grid place-items-center text-white font-bold text-[13px]">
+      <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-accent to-accent-2 grid place-items-center text-white font-bold text-[14px]">
         {{ props.module === 'charge' ? '充' : '油' }}
       </div>
       <div class="leading-tight">
-        <div class="text-[13px] font-semibold tracking-wide">
+        <div class="text-[14px] font-semibold tracking-wide">
           设备模拟器
         </div>
-        <div class="text-[10px] text-mute">
+        <div class="text-[11px] text-mute">
           {{ props.module === 'charge' ? '充电桩 · 云快充 V1.5 ~ V2.1' : '加油机 · 加油流程与数据推送' }}
         </div>
       </div>
@@ -70,7 +70,7 @@ const save = () => {
     <div class="w-px h-7 bg-line mx-1" />
 
     <!-- 充电桩：服务端连接 -->
-    <div v-if="props.module === 'charge'" class="flex items-center gap-2 text-[11px]">
+    <div v-if="props.module === 'charge'" class="flex items-center gap-2 text-[12px]">
       <label class="text-mute">服务端</label>
       <input
         v-model="host"
@@ -91,7 +91,7 @@ const save = () => {
         <option v-for="v in versions" :key="v.code" :value="v.code">{{ v.desc }} · {{ v.port }}</option>
       </select>
       <button
-        class="px-2.5 py-1 rounded-md border text-[11px] transition"
+        class="px-2.5 py-1 rounded-md border text-[12px] transition"
         :class="dirty() ? 'border-accent/50 text-accent hover:bg-accent/10' : 'border-line text-mute'"
         @click="save"
       >
@@ -100,13 +100,13 @@ const save = () => {
     </div>
 
     <!-- 加油站：数据推送形式 -->
-    <div v-else class="flex items-center gap-2 text-[11px]">
+    <div v-else class="flex items-center gap-2 text-[12px]">
       <label class="text-mute">数据推送</label>
       <span class="px-2 py-1 rounded-md bg-ink-850 border border-line font-mono max-w-[420px] truncate">
         {{ props.pushTarget || '未启用数据推送' }}
       </span>
       <button
-        class="px-2.5 py-1 rounded-md border border-line text-[11px] text-mute hover:text-fg transition"
+        class="px-2.5 py-1 rounded-md border border-line text-[12px] text-mute hover:text-fg transition"
         @click="emit('openGasConfig')"
       >
         配置
@@ -116,19 +116,19 @@ const save = () => {
     <div class="flex-1" />
 
     <template v-if="props.module === 'charge'">
-      <div class="flex items-center gap-1.5 text-[11px] text-mute">
+      <div class="flex items-center gap-1.5 text-[12px] text-mute">
         <span class="w-1.5 h-1.5 rounded-full" :class="online ? 'bg-accent' : 'bg-mute'" />
         在线 {{ online }} / {{ total }}
       </div>
       <button
-        class="px-2.5 py-1 rounded-md border border-accent/40 text-[11px] text-accent hover:bg-accent/10 transition"
+        class="px-2.5 py-1 rounded-md border border-accent/40 text-[12px] text-accent hover:bg-accent/10 transition"
         title="手动连接全部充电桩"
         @click="emit('startAll')"
       >
         全部连接
       </button>
       <button
-        class="px-2.5 py-1 rounded-md border border-line text-[11px] text-mute hover:text-fg transition"
+        class="px-2.5 py-1 rounded-md border border-line text-[12px] text-mute hover:text-fg transition"
         title="断开全部充电桩连接"
         @click="emit('stopAll')"
       >
@@ -136,7 +136,7 @@ const save = () => {
       </button>
     </template>
     <template v-else>
-      <div class="flex items-center gap-1.5 text-[11px] text-mute">
+      <div class="flex items-center gap-1.5 text-[12px] text-mute">
         <span class="w-1.5 h-1.5 rounded-full" :class="online ? 'bg-accent animate-pulse' : 'bg-mute'" />
         加油机 {{ total }} 台 · 加油中 {{ online }} 枪
       </div>

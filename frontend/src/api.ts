@@ -71,16 +71,16 @@ const normalStartForm = (f: AppConfig['lastStartCharge'] | null | undefined): St
 
 // 加油站配置兜底初值（与后端 store.DefaultGas 一致）
 const DEFAULT_GAS: AppConfig['gas'] = {
-  pushMode: 'mqtt',
-  mqtt: {
-    broker: '10.88.0.81',
-    port: 1883,
-    clientId: 'vcpp-emulator-gas',
-    username: 'admin',
-    password: 'admin123456',
-    topicProgress: 'vcpp/gas/{dispenser}/nozzle/{nozzle}/progress',
-    topicOrder: 'vcpp/gas/{dispenser}/nozzle/{nozzle}/order',
-    qos: 1,
+  pushMode: 'rabbitmq',
+  rabbitmq: {
+    host: '10.88.0.81',
+    port: 5672,
+    username: 'guest',
+    password: 'guest',
+    vhost: '/',
+    exchange: 'vcpp.gas',
+    routingKeyProgress: 'vcpp.gas.{dispenser}.{nozzle}.progress',
+    routingKeyOrder: 'vcpp.gas.{dispenser}.{nozzle}.order',
   },
   http: {
     baseUrl: 'http://10.88.0.81:18083',
@@ -116,7 +116,7 @@ const DEFAULT_GAS: AppConfig['gas'] = {
 const normalGas = (g: AppConfig['gas'] | null | undefined): AppConfig['gas'] => ({
   ...DEFAULT_GAS,
   ...(g ?? {}),
-  mqtt: g?.mqtt ?? DEFAULT_GAS.mqtt,
+  rabbitmq: g?.rabbitmq ?? DEFAULT_GAS.rabbitmq,
   http: g?.http ?? DEFAULT_GAS.http,
   prices: (g?.prices ?? []).length ? (g?.prices as NonNullable<AppConfig['gas']['prices']>) : DEFAULT_GAS.prices,
   dispensers: (g?.dispensers ?? []).length ? (g?.dispensers as NonNullable<AppConfig['gas']['dispensers']>) : DEFAULT_GAS.dispensers,
@@ -158,6 +158,7 @@ export const api = {
   startCharge: (req: StartRequest) => call(App.StartCharge(req)),
   stopCharge: (pileId: string, gun: number) => call(App.StopCharge(pileId, gun)),
   setPlug: (pileId: string, gun: number, plugged: boolean) => call(App.SetPlug(pileId, gun, plugged)),
+  setFault: (pileId: string, gun: number, fault: boolean) => call(App.SetFault(pileId, gun, fault)),
 
   // ---------------- 加油站 ----------------
   fuelOptions: async (): Promise<FuelOption[]> => (await call(App.GetFuelOptions())) ?? [],

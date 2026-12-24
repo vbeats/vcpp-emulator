@@ -59,10 +59,8 @@ const (
 	maxPushIntervalSec = 600
 	minHTTPTimeoutSec  = 1
 	maxHTTPTimeoutSec  = 60
-	minMqttPort        = 1
-	maxMqttPort        = 65535
-	minMqttQos         = 0
-	maxMqttQos         = 2
+	minRabbitPort      = 1
+	maxRabbitPort      = 65535
 	minTankVolumeL     = 1
 	maxTankVolumeL     = 500
 
@@ -70,21 +68,21 @@ const (
 	defaultNozzleCount     = 2
 	defaultPushIntervalSec = 5
 	defaultHTTPTimeoutSec  = 10
-	defaultMqttPort        = 1883
-	defaultMqttQos         = 1
+	defaultRabbitPort      = 5672
 	defaultTankVolumeL     = 60
-	defaultMqttBroker      = "10.88.0.81"
-	defaultMqttUsername    = "admin"
-	defaultMqttPassword    = "admin123456"
-	defaultMqttClientID    = "vcpp-emulator-gas"
+	defaultRabbitHost      = "10.88.0.81"
+	defaultRabbitUser      = "guest"
+	defaultRabbitPass      = "guest"
+	defaultRabbitVhost     = "/"
+	defaultRabbitExchange  = "vcpp.gas"
 	defaultHTTPBaseURL     = "http://10.88.0.81:18083"
 )
 
 // 数据推送形式
 const (
-	PushModeNone = "none" // 不推送
-	PushModeMqtt = "mqtt" // MQTT 服务器
-	PushModeHTTP = "http" // HTTP POST JSON
+	PushModeNone   = "none"     // 不推送
+	PushModeRabbit = "rabbitmq" // RabbitMQ 消息队列
+	PushModeHTTP   = "http"     // HTTP POST JSON
 )
 
 // 加油目标模式
@@ -211,17 +209,17 @@ func FuelPriceOf(prices []FuelPrice, code string) float64 {
 	return 0
 }
 
-// MqttConfig MQTT 推送配置。
-// 18083 为 EMQX 控制台端口，实际 MQTT 连接使用 1883，二者分别配置互不冲突。
-type MqttConfig struct {
-	Broker        string `json:"broker" yaml:"broker"`                 // 服务器地址
-	Port          int    `json:"port" yaml:"port"`                     // MQTT 端口
-	ClientID      string `json:"clientId" yaml:"client-id"`            // 客户端标识
-	Username      string `json:"username" yaml:"username"`             // 用户名
-	Password      string `json:"password" yaml:"password"`             // 口令
-	TopicProgress string `json:"topicProgress" yaml:"topic-progress"`  // 加油进度推送 topic
-	TopicOrder    string `json:"topicOrder" yaml:"topic-order"`        // 加油订单推送 topic
-	Qos           int    `json:"qos" yaml:"qos"`                      // 0 / 1 / 2
+// RabbitMQConfig RabbitMQ 推送配置（AMQP 0-9-1）。
+// 5672 为 RabbitMQ 默认 AMQP 端口；进度 / 订单以 routing key 区分，支持 {dispenser} / {nozzle} 占位符。
+type RabbitMQConfig struct {
+	Host              string `json:"host" yaml:"host"`                              // 服务器地址
+	Port              int    `json:"port" yaml:"port"`                              // AMQP 端口
+	Username          string `json:"username" yaml:"username"`                      // 用户名
+	Password          string `json:"password" yaml:"password"`                      // 口令
+	Vhost             string `json:"vhost" yaml:"vhost"`                            // 虚拟主机
+	Exchange          string `json:"exchange" yaml:"exchange"`                      // 交换机
+	RoutingKeyProgress string `json:"routingKeyProgress" yaml:"routing-key-progress"` // 加油进度路由键
+	RoutingKeyOrder   string `json:"routingKeyOrder" yaml:"routing-key-order"`      // 加油订单路由键
 }
 
 // HTTPPushConfig HTTP POST JSON 推送配置
@@ -274,8 +272,8 @@ func DefaultStartFuel() StartFuelForm {
 // GasConfig 加油站模块公共配置：数据推送形式、统一油价与油机列表。
 // 该配置属于整个油站，不随单台油机下放，所有油机共用同一套推送通道与油价。
 type GasConfig struct {
-	PushMode        string            `json:"pushMode" yaml:"push-mode"`               // none / mqtt / http
-	Mqtt            MqttConfig        `json:"mqtt" yaml:"mqtt"`                        // MQTT 推送配置
+	PushMode        string            `json:"pushMode" yaml:"push-mode"`               // none / rabbitmq / http
+	RabbitMQ        RabbitMQConfig    `json:"rabbitmq" yaml:"rabbitmq"`                // RabbitMQ 推送配置
 	HTTP            HTTPPushConfig    `json:"http" yaml:"http"`                        // HTTP 推送配置
 	Prices          []FuelPrice       `json:"prices" yaml:"prices"`                    // 统一油价（按油号）
 	Dispensers      []DispenserConfig `json:"dispensers" yaml:"dispensers"`             // 油机列表
@@ -286,11 +284,11 @@ type GasConfig struct {
 
 // DefaultGas 加油站默认配置：1 台油机 2 把油枪
 func DefaultGas() GasConfig {
-	mqtt := DefaultMqtt()
+	rabbit := DefaultRabbitMQ()
 	http := DefaultHTTPPush()
 	return GasConfig{
-		PushMode:        PushModeMqtt,
-		Mqtt:            mqtt,
+		PushMode:        PushModeRabbit,
+		RabbitMQ:        rabbit,
 		HTTP:            http,
 		Prices:          DefaultFuelPrices(),
 		Dispensers:      GenerateDispensers(defaultDispenserCount, defaultNozzleCount),
@@ -300,17 +298,17 @@ func DefaultGas() GasConfig {
 	}
 }
 
-// DefaultMqtt MQTT 推送默认配置
-func DefaultMqtt() MqttConfig {
-	return MqttConfig{
-		Broker:        defaultMqttBroker,
-		Port:          defaultMqttPort,
-		ClientID:      defaultMqttClientID,
-		Username:      defaultMqttUsername,
-		Password:      defaultMqttPassword,
-		TopicProgress: "vcpp/gas/{dispenser}/nozzle/{nozzle}/progress",
-		TopicOrder:    "vcpp/gas/{dispenser}/nozzle/{nozzle}/order",
-		Qos:           defaultMqttQos,
+// DefaultRabbitMQ RabbitMQ 推送默认配置
+func DefaultRabbitMQ() RabbitMQConfig {
+	return RabbitMQConfig{
+		Host:              defaultRabbitHost,
+		Port:              defaultRabbitPort,
+		Username:          defaultRabbitUser,
+		Password:          defaultRabbitPass,
+		Vhost:             defaultRabbitVhost,
+		Exchange:          defaultRabbitExchange,
+		RoutingKeyProgress: "vcpp.gas.{dispenser}.{nozzle}.progress",
+		RoutingKeyOrder:   "vcpp.gas.{dispenser}.{nozzle}.order",
 	}
 }
 
@@ -440,10 +438,10 @@ const configTemplate = `# vcpp-emulator 运行配置
 #
 # ---------------- 加油站模块（gas，全站公共配置） ----------------
 # - gas 为全站公共配置：所有油机共用同一套数据推送通道、油价与油箱容积，不按油机分别下放。
-# - gas.push-mode 数据推送形式：none 不推送 / mqtt 推送到 MQTT 服务器 / http 以 JSON 形式 POST 到接口。
-# - gas.mqtt：broker + port（MQTT 端口，默认 1883；18083 为 EMQX 控制台端口）、client-id、
-#   username / password、topic-progress 进度推送主题、topic-order 订单推送主题、qos[0,2]。
-#   topic 支持 {dispenser} 与 {nozzle} 占位符，运行时替换为油机号与枪号。
+# - gas.push-mode 数据推送形式：none 不推送 / rabbitmq 推送到 RabbitMQ / http 以 JSON 形式 POST 到接口。
+# - gas.rabbitmq：host + port（AMQP 端口，默认 5672）、username / password、vhost 虚拟主机、
+#   exchange 交换机、routing-key-progress 进度路由键、routing-key-order 订单路由键。
+#   路由键支持 {dispenser} 与 {nozzle} 占位符，运行时替换为油机号与枪号。
 # - gas.http：base-url 接口基址、path-progress 进度推送路径、path-order 订单推送路径、
 #   token 可选鉴权令牌、timeout-sec 超时[1,60]。
 # - gas.prices 统一油价：按油号配置单价（元/升，两位小数），油号取自
@@ -681,7 +679,7 @@ func normalizeGas(g *GasConfig) []string {
 
 	g.PushMode = strings.TrimSpace(g.PushMode)
 	switch g.PushMode {
-	case PushModeNone, PushModeMqtt, PushModeHTTP:
+	case PushModeNone, PushModeRabbit, PushModeHTTP:
 	default:
 		if g.PushMode != "" {
 			add("gas.push-mode=%s 非法，已回退 %s", g.PushMode, def.PushMode)
@@ -689,34 +687,34 @@ func normalizeGas(g *GasConfig) []string {
 		g.PushMode = def.PushMode
 	}
 
-	g.Mqtt.Broker = strings.TrimSpace(g.Mqtt.Broker)
-	if g.Mqtt.Broker == "" {
-		g.Mqtt.Broker = def.Mqtt.Broker
+	g.RabbitMQ.Host = strings.TrimSpace(g.RabbitMQ.Host)
+	if g.RabbitMQ.Host == "" {
+		g.RabbitMQ.Host = def.RabbitMQ.Host
 	}
-	if g.Mqtt.Port < minMqttPort || g.Mqtt.Port > maxMqttPort {
-		if g.Mqtt.Port != 0 {
-			add("gas.mqtt.port=%d 超出 [%d,%d]，已回退 %d", g.Mqtt.Port, minMqttPort, maxMqttPort, def.Mqtt.Port)
+	if g.RabbitMQ.Port < minRabbitPort || g.RabbitMQ.Port > maxRabbitPort {
+		if g.RabbitMQ.Port != 0 {
+			add("gas.rabbitmq.port=%d 超出 [%d,%d]，已回退 %d", g.RabbitMQ.Port, minRabbitPort, maxRabbitPort, def.RabbitMQ.Port)
 		}
-		g.Mqtt.Port = def.Mqtt.Port
-	}
-	g.Mqtt.ClientID = strings.TrimSpace(g.Mqtt.ClientID)
-	if g.Mqtt.ClientID == "" {
-		g.Mqtt.ClientID = def.Mqtt.ClientID
+		g.RabbitMQ.Port = def.RabbitMQ.Port
 	}
 	// 用户名与口令允许为空（匿名接入），仅做去空格处理
-	g.Mqtt.Username = strings.TrimSpace(g.Mqtt.Username)
-	g.Mqtt.Password = strings.TrimSpace(g.Mqtt.Password)
-	g.Mqtt.TopicProgress = strings.TrimSpace(g.Mqtt.TopicProgress)
-	if g.Mqtt.TopicProgress == "" {
-		g.Mqtt.TopicProgress = def.Mqtt.TopicProgress
+	g.RabbitMQ.Username = strings.TrimSpace(g.RabbitMQ.Username)
+	g.RabbitMQ.Password = strings.TrimSpace(g.RabbitMQ.Password)
+	g.RabbitMQ.Vhost = strings.TrimSpace(g.RabbitMQ.Vhost)
+	if g.RabbitMQ.Vhost == "" {
+		g.RabbitMQ.Vhost = def.RabbitMQ.Vhost
 	}
-	g.Mqtt.TopicOrder = strings.TrimSpace(g.Mqtt.TopicOrder)
-	if g.Mqtt.TopicOrder == "" {
-		g.Mqtt.TopicOrder = def.Mqtt.TopicOrder
+	g.RabbitMQ.Exchange = strings.TrimSpace(g.RabbitMQ.Exchange)
+	if g.RabbitMQ.Exchange == "" {
+		g.RabbitMQ.Exchange = def.RabbitMQ.Exchange
 	}
-	if g.Mqtt.Qos < minMqttQos || g.Mqtt.Qos > maxMqttQos {
-		add("gas.mqtt.qos=%d 超出 [%d,%d]，已回退 %d", g.Mqtt.Qos, minMqttQos, maxMqttQos, def.Mqtt.Qos)
-		g.Mqtt.Qos = def.Mqtt.Qos
+	g.RabbitMQ.RoutingKeyProgress = strings.TrimSpace(g.RabbitMQ.RoutingKeyProgress)
+	if g.RabbitMQ.RoutingKeyProgress == "" {
+		g.RabbitMQ.RoutingKeyProgress = def.RabbitMQ.RoutingKeyProgress
+	}
+	g.RabbitMQ.RoutingKeyOrder = strings.TrimSpace(g.RabbitMQ.RoutingKeyOrder)
+	if g.RabbitMQ.RoutingKeyOrder == "" {
+		g.RabbitMQ.RoutingKeyOrder = def.RabbitMQ.RoutingKeyOrder
 	}
 
 	g.HTTP.BaseURL = strings.TrimRight(strings.TrimSpace(g.HTTP.BaseURL), "/")

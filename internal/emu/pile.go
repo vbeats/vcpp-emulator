@@ -24,6 +24,7 @@ const (
 	tradeMaxRetry    = 3
 	tradeRetryAfter  = 30 * time.Second
 	tickInterval     = 1 * time.Second
+	bmsPeriod        = 15 * time.Second // 充电过程 BMS 帧（0x23/0x25）上送周期
 	eventChanSize    = 256
 	cmdChanSize      = 32
 	readBufSize      = 4096
@@ -60,6 +61,7 @@ type gun struct {
 	lastResult    *Session // 最近一次充电的结算快照，会话释放后仍可展示
 	lastHeartbeat time.Time
 	lastRealTime  time.Time
+	lastBms       time.Time
 	maxVoltage    float64
 	maxCurrent    float64
 	dirty         bool // 状态变位，需要立即上送实时数据
@@ -452,6 +454,29 @@ func (p *Pile) onTick(now time.Time, dt float64, appCfg store.AppConfig) {
 			g.session.Advance(dt, price, seg, p.cfg.RatedPower)
 			if done, reason := g.session.CheckTarget(); done {
 				p.finishCharge(g, reason)
+				continue
+			}
+
+			// 启动序列：握手 → 参数配置 →（V2.1）充电机启动完成 / VIN 上报，各只发送一次
+			if !g.session.Handshaked {
+				g.session.Handshaked = true
+				p.sendHandshake(g)
+				p.sendParamConfig(g)
+			}
+			if !g.session.MotorStarted && p.spec.Code == ykc.V21 {
+				g.session.MotorStarted = true
+				p.sendMotorStart(g)
+			}
+			if !g.session.VinUploaded && g.session.StartType == ykc.StartTypeVin && p.spec.Code == ykc.V21 {
+				g.session.VinUploaded = true
+				p.sendVinUpload(g)
+			}
+
+			// BMS 过程帧：0x23 / 0x25 按 15s 周期上送
+			if now.Sub(g.lastBms) >= bmsPeriod {
+				g.lastBms = now
+				p.sendBmsQa(g)
+				p.sendBmsStatus(g)
 			}
 		}
 
@@ -595,6 +620,162 @@ func (p *Pile) sendRealTime(g *gun) {
 	_ = p.send(ykc.CmdRealTimeData, body, fmt.Sprintf("实时数据 枪%d", g.no))
 }
 
+// ---------------- 充电过程 BMS 报文 ----------------
+
+// sendHandshake 上送 0x15 充电握手（车辆电池 / BMS 参数）
+func (p *Pile) sendHandshake(g *gun) {
+	p.mu.Lock()
+	s := g.session
+	if s == nil {
+		p.mu.Unlock()
+		return
+	}
+	h := ykc.Handshake{BmsInfo: s.BMS, TradeNo: s.TradeNo, PileNo: p.cfg.PileNo, GunNo: g.no}
+	p.mu.Unlock()
+	_ = p.send(ykc.CmdHandshake, ykc.BuildHandshake(h), fmt.Sprintf("充电握手 枪%d", g.no))
+}
+
+// sendParamConfig 上送 0x17 参数配置
+func (p *Pile) sendParamConfig(g *gun) {
+	p.mu.Lock()
+	s := g.session
+	if s == nil {
+		p.mu.Unlock()
+		return
+	}
+	cfg := ykc.ParamConfig{
+		TradeNo:        s.TradeNo,
+		PileNo:         p.cfg.PileNo,
+		GunNo:          g.no,
+		CellMaxVoltage: 4.2,
+		MaxCurrent:     s.MaxCurrent,
+		TotalEnergy:    s.BatteryKwh,
+		MaxVoltage:     s.MaxVoltage,
+		MaxTemp:        55,
+		Soc:            s.Soc,
+		Voltage:        s.Voltage,
+		PileMaxVoltage: s.MaxVoltage,
+		PileMinVoltage: s.MinVoltage,
+		PileMaxCurrent: s.MaxCurrent,
+		PileMinCurrent: 0,
+	}
+	p.mu.Unlock()
+	_ = p.send(ykc.CmdParamConfig, ykc.BuildParamConfig(cfg), fmt.Sprintf("参数配置 枪%d", g.no))
+}
+
+// sendMotorStart 上送 0x4F 充电机启动完成（V2.1）
+func (p *Pile) sendMotorStart(g *gun) {
+	p.mu.Lock()
+	s := g.session
+	if s == nil {
+		p.mu.Unlock()
+		return
+	}
+	m := ykc.MotorStart{
+		BmsInfo:    s.BMS,
+		TradeNo:    s.TradeNo,
+		PileNo:     p.cfg.PileNo,
+		GunNo:      g.no,
+		StartResult: 0x00,
+		MeterValue:  s.MeterEnd,
+	}
+	p.mu.Unlock()
+	_ = p.send(ykc.CmdMotorStart, ykc.BuildMotorStart(m), fmt.Sprintf("充电机启动完成 枪%d", g.no))
+}
+
+// sendVinUpload 上送 0xA9 VIN 码（V2.1）
+func (p *Pile) sendVinUpload(g *gun) {
+	p.mu.Lock()
+	s := g.session
+	if s == nil {
+		p.mu.Unlock()
+		return
+	}
+	vin := s.Vin
+	p.mu.Unlock()
+	if vin == "" {
+		return
+	}
+	_ = p.send(ykc.CmdVinUpload, ykc.BuildVinUpload(p.cfg.PileNo, g.no, vin, time.Now()), fmt.Sprintf("VIN 上报 枪%d", g.no))
+}
+
+// sendBmsQa 上送 0x23 充电过程 BMS 需求 & 充电机输出
+func (p *Pile) sendBmsQa(g *gun) {
+	p.mu.Lock()
+	s := g.session
+	if s == nil {
+		p.mu.Unlock()
+		return
+	}
+	q := ykc.BmsQa{
+		TradeNo:        s.TradeNo,
+		PileNo:         p.cfg.PileNo,
+		GunNo:          g.no,
+		VoltageDemand:  s.Voltage,
+		CurrentDemand:  s.Current,
+		ChargeMode:     s.chargeMode(),
+		VoltageMeas:    s.Voltage,
+		CurrentMeas:    s.Current,
+		MaxCellVoltage: uint16(s.cellVoltage() * 100),
+		MaxCellGroup:   0,
+		Soc:            byte(s.Soc),
+		RemainMinutes:  uint16(s.RemainMinutes()),
+		VoltageOutput:  s.Voltage,
+		CurrentOutput:  s.Current,
+		ChargeMinutes:  uint16(s.Minutes()),
+	}
+	p.mu.Unlock()
+	_ = p.send(ykc.CmdBmsQa, ykc.BuildBmsQa(q), fmt.Sprintf("BMS需求与充电机输出 枪%d", g.no))
+}
+
+// sendBmsStatus 上送 0x25 充电过程 BMS 信息
+func (p *Pile) sendBmsStatus(g *gun) {
+	p.mu.Lock()
+	s := g.session
+	if s == nil {
+		p.mu.Unlock()
+		return
+	}
+	st := ykc.BmsStatus{
+		TradeNo:   s.TradeNo,
+		PileNo:    p.cfg.PileNo,
+		GunNo:     g.no,
+		MaxCellNo: 1,
+		MaxTemp:   s.BatteryTemp,
+		MaxTempNo: 1,
+		MinTemp:   s.BatteryTemp - 3,
+		MinTempNo: 1,
+	}
+	p.mu.Unlock()
+	_ = p.send(ykc.CmdBmsStatus, ykc.BuildBmsStatus(st), fmt.Sprintf("BMS信息 枪%d", g.no))
+}
+
+// sendChargeFinish 上送 0x19 充电结束
+func (p *Pile) sendChargeFinish(g *gun) {
+	p.mu.Lock()
+	s := g.session
+	if s == nil {
+		p.mu.Unlock()
+		return
+	}
+	cell := s.cellVoltage()
+	f := ykc.ChargeFinish{
+		TradeNo:       s.TradeNo,
+		PileNo:        p.cfg.PileNo,
+		GunNo:         g.no,
+		Soc:           byte(s.Soc),
+		MinCellVol:    cell - 0.1,
+		MaxCellVol:    cell + 0.05,
+		MinTemp:       s.BatteryTemp - 4,
+		MaxTemp:       s.BatteryTemp,
+		ChargeMinutes: uint16(s.Minutes()),
+		Energy:        s.Energy,
+		MotorNo:       "MC01",
+	}
+	p.mu.Unlock()
+	_ = p.send(ykc.CmdChargeFinish, ykc.BuildChargeFinish(f), fmt.Sprintf("充电结束 枪%d", g.no))
+}
+
 // startCharge 发起启动充电申请
 func (p *Pile) startCharge(g *gun, req StartRequest) {
 	p.mu.Lock()
@@ -636,7 +817,6 @@ func (p *Pile) startCharge(g *gun, req StartRequest) {
 	p.mu.Unlock()
 
 	body := ykc.BuildApplyCharge(ykc.ApplyCharge{
-		TradeNo:   tradeNo,
 		PileNo:    p.cfg.PileNo,
 		GunNo:     g.no,
 		StartType: req.StartType,
@@ -644,7 +824,8 @@ func (p *Pile) startCharge(g *gun, req StartRequest) {
 		CardNo:    req.CardNo,
 		Vin:       req.Vin,
 	})
-	_ = p.send(p.spec.ApplyCmd, body, fmt.Sprintf("申请启动充电 枪%d 流水号 %s", g.no, tradeNo))
+	// 0x31 / 0xA5 申请启动充电不带交易流水号，平台在确认帧中生成并回传后覆盖本地流水号
+	_ = p.send(p.spec.ApplyCmd, body, fmt.Sprintf("申请启动充电 枪%d", g.no))
 	p.log.Infof("桩 %s 枪 %d 发起启动(%s)，目标 %s", p.cfg.PileNo, g.no,
 		startTypeDesc(req.StartType), targetDesc(target))
 	p.notify()
@@ -669,8 +850,34 @@ func (p *Pile) finishCharge(g *gun, reason byte) {
 	p.log.Infof("桩 %s 枪 %d 结束充电：%s，累计 %.4f kWh / %.2f 元 / %d 分钟 / SOC %d%%",
 		p.cfg.PileNo, g.no, ykc.StopReasonDesc(reason), s.Energy, s.Amount, s.Minutes(), int(s.Soc))
 	p.notify()
+	p.sendChargeFinish(g) // 0x19 充电结束
 	p.sendRealTime(g)
 	p.sendTrade(g)
+}
+
+// sendDeviceError 上送设备故障（V2.1 为 0x50，V1.x 退化为 0x1B 错误报文）
+func (p *Pile) sendDeviceError(g *gun) {
+	if p.spec.Code == ykc.V21 {
+		d := ykc.DeviceError{PileNo: p.cfg.PileNo, GunNo: g.no, ErrorType: 0x04, ErrorCode: 0x0001, Time: time.Now()}
+		_ = p.send(ykc.CmdDeviceError, ykc.BuildDeviceError(d), fmt.Sprintf("设备故障上送 枪%d", g.no))
+		return
+	}
+	tradeNo := ""
+	p.mu.Lock()
+	if g.session != nil {
+		tradeNo = g.session.TradeNo
+	}
+	p.mu.Unlock()
+	_ = p.send(ykc.CmdError, ykc.BuildError(tradeNo, p.cfg.PileNo, g.no, [8]byte{0x01}), fmt.Sprintf("错误报文 枪%d", g.no))
+}
+
+// sendDeviceErrorReset 上送设备故障复位（V2.1 0x4B）
+func (p *Pile) sendDeviceErrorReset(g *gun) {
+	if p.spec.Code != ykc.V21 {
+		return
+	}
+	d := ykc.DeviceError{PileNo: p.cfg.PileNo, GunNo: g.no, ErrorType: 0x04, ErrorCode: 0x0001, Time: time.Now()}
+	_ = p.send(ykc.CmdDeviceErrorReset, ykc.BuildDeviceError(d), fmt.Sprintf("设备故障复位上送 枪%d", g.no))
 }
 
 // sendTrade 上送交易记录
@@ -709,7 +916,8 @@ func (p *Pile) sendTrade(g *gun) {
 		HalfHourKwh: s.HalfHour,
 	}
 	body := p.spec.BuildTrade(rec)
-	_ = p.send(p.spec.TradeCmd, body, fmt.Sprintf("交易记录 枪%d 流水号 %s", g.no, s.TradeNo))
+	cmd := p.spec.TradeCmdFor(len(rec.Rates))
+	_ = p.send(cmd, body, fmt.Sprintf("交易记录 枪%d 流水号 %s", g.no, s.TradeNo))
 	p.notify()
 }
 
@@ -732,14 +940,14 @@ func (p *Pile) handleDown(f ykc.Frame) {
 		if result != 0x00 {
 			p.sendBillingRequest()
 		}
-	case ykc.CmdBillingModelAck:
+	case ykc.CmdBillingModelAck, ykc.CmdBillingModelAckDV:
 		model := p.spec.ParseBillingModel(f.Body)
 		p.mu.Lock()
 		p.billing = model
 		p.mu.Unlock()
 		p.log.Infof("桩 %s 计费模型：%s", p.cfg.PileNo, model.Describe())
 		p.notify()
-	case ykc.CmdBillingSetting:
+	case ykc.CmdBillingSetting, ykc.CmdBillingSettingDV:
 		model := p.spec.ParseBillingModel(f.Body)
 		p.mu.Lock()
 		p.billing = model
@@ -806,8 +1014,18 @@ func (p *Pile) handleDown(f ykc.Frame) {
 		_ = p.send(ykc.CmdPlatformConnectAck, append(ykc.BcdEncode(p.cfg.PileNo, 7), 0x00), "平台连接设置应答")
 	case ykc.CmdParamSetting2:
 		_ = p.send(ykc.CmdParamSetting2Ack, append(ykc.BcdEncode(p.cfg.PileNo, 7), 0x00, 0x00), "参数设置应答")
-	case ykc.CmdMotorStartAck, ykc.CmdDeviceErrorAck:
+	case ykc.CmdMotorStartAck, ykc.CmdDeviceErrorAck, ykc.CmdDeviceErrorResetAck, ykc.CmdVinUploadAck:
 		// 平台确认类帧，无需应答
+	case ykc.CmdQrSend, ykc.CmdQrSend2:
+		// V1.6 平台下发二维码，桩应答 0x9B（枪号取报文第 8 字节，缺省 1）
+		gunNo := byte(0x01)
+		if len(f.Body) >= 8 {
+			gunNo = f.Body[7]
+		}
+		_ = p.send(ykc.CmdQrSendAck, ykc.BuildQrSendAck(p.cfg.PileNo, gunNo, 0x01), "桩应答平台下发二维码")
+	case ykc.CmdRemoteParallel:
+		// 并充启机暂不支持，回失败应答 0xA3
+		p.handleRemoteParallel(f)
 	default:
 		p.log.Warnf("桩 %s 收到未处理下行帧 0x%02X", p.cfg.PileNo, f.Cmd)
 	}
@@ -830,10 +1048,10 @@ func (p *Pile) handleApplyChargeAck(f ykc.Frame) {
 		p.mu.Unlock()
 		return
 	}
-	// 服务端实现中鉴权标志位恒为 0x00，以失败原因位作为判定依据
-	if ack.FailReason != 0x00 {
+	// 鉴权成功标志 0x01 成功 / 0x00 失败；失败原因 0x00 表示无失败
+	if ack.AuthFlag != 0x01 || ack.FailReason != 0x00 {
 		p.mu.Unlock()
-		p.log.Errorf("桩 %s 枪 %d 启动失败，失败原因 %d", p.cfg.PileNo, g.no, ack.FailReason)
+		p.log.Errorf("桩 %s 枪 %d 启动失败，鉴权标志 0x%02X 失败原因 %d", p.cfg.PileNo, g.no, ack.AuthFlag, ack.FailReason)
 		p.mu.Lock()
 		g.session = nil
 		g.status = GunPlugged
@@ -843,6 +1061,11 @@ func (p *Pile) handleApplyChargeAck(f ykc.Frame) {
 	}
 	s.Phase = PhaseCharging
 	s.Balance = ack.Balance
+	if meaningfulTradeNo(ack.TradeNo) {
+		// 平台在确认帧中生成的权威交易流水号（服务端当前为占位，可能回传全 0），
+		// 仅当回传值有效时才覆盖本地流水号，后续实时数据 / 交易记录统一使用
+		s.TradeNo = ack.TradeNo
+	}
 	g.status = GunCharging
 	g.dirty = true
 	p.mu.Unlock()
@@ -902,6 +1125,20 @@ func (p *Pile) handleRemoteStop(f ykc.Frame) {
 	}
 	_ = p.send(ykc.CmdRemoteStopAck, ykc.BuildRemoteStopAck(pileNo, gunNo, 0x01, 0x00), "远程停机回复")
 	p.finishCharge(g, ykc.StopReasonRemote)
+}
+
+// handleRemoteParallel 平台远程并充启机（0xA4），当前不支持并充，回失败应答 0xA3
+func (p *Pile) handleRemoteParallel(f ykc.Frame) {
+	tradeNo := ""
+	if len(f.Body) >= 16 {
+		tradeNo = ykc.BcdDecode(f.Body[:16])
+	}
+	gunNo := byte(0x01)
+	if len(f.Body) >= 24 {
+		gunNo = f.Body[23]
+	}
+	_ = p.send(ykc.CmdRemoteParallelAck, ykc.BuildRemoteParallelAck(tradeNo, p.cfg.PileNo, gunNo, 0x00, 0x03, 0x00, ""), "远程并充启机回复")
+	p.log.Warnf("桩 %s 枪 %d 收到远程并充启机，当前不支持并充，回失败应答", p.cfg.PileNo, gunNo)
 }
 
 // handleTradeAck 平台确认交易记录
@@ -975,6 +1212,14 @@ func (p *Pile) handleCommand(c command) {
 	case cmdFault:
 		if g := p.gunByNo(byte(c.gun)); g != nil {
 			p.mu.Lock()
+			charging := g.session != nil && g.session.Phase == PhaseCharging
+			p.mu.Unlock()
+			p.sendDeviceError(g)
+			if charging {
+				// 充电中注入故障：中止充电并上送充电结束 / 交易记录
+				p.finishCharge(g, ykc.StopReasonFault)
+			}
+			p.mu.Lock()
 			g.status = GunFault
 			g.dirty = true
 			p.mu.Unlock()
@@ -986,6 +1231,7 @@ func (p *Pile) handleCommand(c command) {
 			g.status = GunIdle
 			g.dirty = true
 			p.mu.Unlock()
+			p.sendDeviceErrorReset(g)
 			p.notify()
 		}
 	}
@@ -1002,6 +1248,17 @@ func (p *Pile) gunByNo(no byte) *gun {
 		}
 	}
 	return nil
+}
+
+// meaningfulTradeNo 判断平台回传的流水号是否有效（非空且非全 0）。
+// 服务端当前 0x32 / 0xA6 确认为占位实现，可能回传 16 字节全 0 的流水号。
+func meaningfulTradeNo(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] != '0' {
+			return true
+		}
+	}
+	return false
 }
 
 // nextTradeNo 生成交易流水号：桩号(14) + 枪号(2) + 时间(12) + 序号(4) = 32 位 BCD

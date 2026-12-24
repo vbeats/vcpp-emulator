@@ -34,6 +34,7 @@ type Session struct {
 	MaxVoltage float64
 	MinVoltage float64
 	MaxCurrent float64
+	BMS        ykc.BmsInfo // BMS 车辆电池参数（充电握手 / 参数配置 / 充电机启动完成共用）
 
 	// 实时计量
 	Voltage     float64
@@ -59,6 +60,11 @@ type Session struct {
 	WaitUntil   time.Time // 等待平台确认的截止时刻
 	TradeRetry  int       // 交易记录重发次数
 	TradeSentAt time.Time
+
+	// 充电启动序列标志（握手 → 参数配置 → 充电机启动完成 → VIN 上报各只发送一次）
+	Handshaked   bool
+	MotorStarted bool
+	VinUploaded  bool
 }
 
 // NewSession 创建充电会话
@@ -98,7 +104,49 @@ func NewSession(tradeNo string, startType byte, cardNo, vin string, target Charg
 		SegAmount:   make([]float64, 8),
 		HalfHour:    make([]float64, 48),
 		WaitUntil:   time.Now().Add(30 * time.Second),
+		BMS:         defaultBmsInfo(batteryKwh, vin),
 	}
+}
+
+// defaultBmsInfo 依据电池容量推导一套合理的 BMS 车辆电池参数
+func defaultBmsInfo(batteryKwh float64, vin string) ykc.BmsInfo {
+	ratedVoltage := 400.0 // 典型乘用车电池包标称电压
+	ratedCapacity := batteryKwh * 1000 / ratedVoltage
+	return ykc.BmsInfo{
+		BmsVersion:    [3]byte{0x01, 0x01, 0x02},
+		BatteryType:   0x03, // 磷酸铁锂
+		RatedCapacity: ratedCapacity,
+		RatedVoltage:  ratedVoltage,
+		Manufacturer:  "CATL",
+		GroupNo:       uint32(time.Now().Unix() % 100000),
+		ProduceYear:   2024,
+		ProduceMonth:  1,
+		ProduceDay:    1,
+		ChargeTimes:   0,
+		Ownership:     0x01,
+		Vin:           vin,
+		BmsSoftVer:    "BMS1.0.0",
+	}
+}
+
+// cellVoltage 依据 SOC 推算单体电芯电压（V）：锂电约 3.2V(空) ~ 4.2V(满)
+func (s *Session) cellVoltage() float64 {
+	v := 3.2 + (s.Soc/100)*1.0
+	if v < 3.0 {
+		v = 3.0
+	}
+	if v > 4.3 {
+		v = 4.3
+	}
+	return v
+}
+
+// chargeMode 依据 SOC 返回充电模式：SOC<80 恒流 0x02，之后恒压 0x01
+func (s *Session) chargeMode() byte {
+	if s.Soc >= 80 {
+		return 0x01
+	}
+	return 0x02
 }
 
 // outputVoltage 依据 SOC 推算电池端电压：随 SOC 线性抬升并带轻微波动

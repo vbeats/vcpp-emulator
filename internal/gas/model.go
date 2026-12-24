@@ -1,6 +1,6 @@
 // Package gas 实现加油机（Dispenser）设备模拟器：
 // 单进程模拟多台加油机、每台多把油枪，各自维护「提枪 → 加油 → 挂枪结算」状态机；
-// 加油过程与加油订单经 Pusher 抽象按配置以 MQTT / HTTP POST JSON 形式对外推送。
+// 加油过程与加油订单经 Pusher 抽象按配置以 RabbitMQ / HTTP POST JSON 形式对外推送。
 package gas
 
 // 加油机状态

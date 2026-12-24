@@ -17,23 +17,23 @@ const (
 
 // 推送通道标识
 const (
-	ChannelNone = "none"
-	ChannelMqtt = "mqtt"
-	ChannelHTTP = "http"
+	ChannelNone   = "none"
+	ChannelRabbit = "rabbitmq"
+	ChannelHTTP   = "http"
 )
 
 // ErrNotImplemented 表示推送通道的配置与报文已就绪，但尚未接入实际网络发送。
 // 当前版本只把待推送内容交给界面展示（并记录到运行日志），不做真实外发。
 var ErrNotImplemented = errors.New("推送通道尚未实现实际网络发送")
 
-// PushMessage 一次待推送内容：通道、目标（topic 或 URL）与 JSON 报文。
+// PushMessage 一次待推送内容：通道、目标（routing key 或 URL）与 JSON 报文。
 // 既作为推送实现的入参，也用于界面展示最近的推送记录。
 type PushMessage struct {
 	ID      int64  `json:"id"`      // 自增序号，前端排序 / 去重
 	Time    string `json:"time"`    // HH:MM:SS
 	Kind    string `json:"kind"`    // progress / order
-	Channel string `json:"channel"` // none / mqtt / http
-	Target  string `json:"target"`  // topic 或完整 URL
+	Channel string `json:"channel"` // none / rabbitmq / http
+	Target  string `json:"target"`  // routing key 或完整 URL
 	Payload string `json:"payload"` // JSON 文本
 }
 
@@ -41,7 +41,7 @@ type PushMessage struct {
 // 实现方负责把加油进度 / 加油订单投递到配置的目标；
 // 当前内置实现仅落界面与日志（见 ErrNotImplemented）。
 type Pusher interface {
-	// Channel 通道标识：none / mqtt / http
+	// Channel 通道标识：none / rabbitmq / http
 	Channel() string
 	// Describe 通道的可读描述，供界面展示当前推送目标
 	Describe() string
@@ -57,8 +57,8 @@ func NewPusher(cfg store.GasConfig, emit func(PushMessage)) Pusher {
 		emit = func(PushMessage) {}
 	}
 	switch cfg.PushMode {
-	case store.PushModeMqtt:
-		return &mqttPusher{cfg: cfg.Mqtt, emit: emit}
+	case store.PushModeRabbit:
+		return &rabbitmqPusher{cfg: cfg.RabbitMQ, emit: emit}
 	case store.PushModeHTTP:
 		return &httpPusher{cfg: cfg.HTTP, emit: emit}
 	default:
@@ -76,42 +76,42 @@ func (p *nonePusher) PushProgress(FuelProgress) error {
 }
 func (p *nonePusher) PushOrder(FuelOrder) error { return nil }
 
-// mqttPusher MQTT 推送通道。
-// topic 由配置给出，支持 {dispenser} / {nozzle} 占位符；
-// 实际 MQTT 连接与 publish 待后续版本接入客户端后补齐。
-type mqttPusher struct {
-	cfg  store.MqttConfig
+// rabbitmqPusher RabbitMQ 推送通道（AMQP 0-9-1）。
+// 交换机与路由键由配置给出，路由键支持 {dispenser} / {nozzle} 占位符；
+// 实际 AMQP 连接与 publish 待后续版本接入客户端后补齐。
+type rabbitmqPusher struct {
+	cfg  store.RabbitMQConfig
 	emit func(PushMessage)
 }
 
-func (p *mqttPusher) Channel() string {
-	return ChannelMqtt
+func (p *rabbitmqPusher) Channel() string {
+	return ChannelRabbit
 }
 
-func (p *mqttPusher) Describe() string {
-	return fmt.Sprintf("MQTT %s:%d · 进度 %s · 订单 %s",
-		p.cfg.Broker, p.cfg.Port, p.cfg.TopicProgress, p.cfg.TopicOrder)
+func (p *rabbitmqPusher) Describe() string {
+	return fmt.Sprintf("RabbitMQ %s:%d/%s · 交换机 %s · 进度 %s · 订单 %s",
+		p.cfg.Host, p.cfg.Port, p.cfg.Vhost, p.cfg.Exchange, p.cfg.RoutingKeyProgress, p.cfg.RoutingKeyOrder)
 }
 
-func (p *mqttPusher) PushProgress(v FuelProgress) error {
-	return p.push(PushKindProgress, p.cfg.TopicProgress, v)
+func (p *rabbitmqPusher) PushProgress(v FuelProgress) error {
+	return p.push(PushKindProgress, p.cfg.RoutingKeyProgress, v)
 }
 
-func (p *mqttPusher) PushOrder(o FuelOrder) error {
-	return p.push(PushKindOrder, p.cfg.TopicOrder, o)
+func (p *rabbitmqPusher) PushOrder(o FuelOrder) error {
+	return p.push(PushKindOrder, p.cfg.RoutingKeyOrder, o)
 }
 
-func (p *mqttPusher) push(kind, topic string, body any) error {
+func (p *rabbitmqPusher) push(kind, routingKey string, body any) error {
 	payload, err := json.Marshal(body)
 	if err != nil {
 		return fmt.Errorf("序列化推送报文失败: %w", err)
 	}
-	p.emit(PushMessage{Kind: kind, Channel: ChannelMqtt, Target: mqttTopic(topic, body), Payload: string(payload)})
+	p.emit(PushMessage{Kind: kind, Channel: ChannelRabbit, Target: rabbitRoutingKey(routingKey, body), Payload: string(payload)})
 	return ErrNotImplemented
 }
 
-// mqttTopic 把 topic 模板中的 {dispenser} / {nozzle} 替换为实际编号
-func mqttTopic(tpl string, body any) string {
+// rabbitRoutingKey 把路由键模板中的 {dispenser} / {nozzle} 替换为实际编号
+func rabbitRoutingKey(tpl string, body any) string {
 	dispenser, nozzle := "-", "-"
 	switch v := body.(type) {
 	case FuelProgress:

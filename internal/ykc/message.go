@@ -299,23 +299,22 @@ func (v *Spec) BuildRealTimeData(d RealTimeData) []byte {
 
 // ApplyCharge 0x31 / 0xA5 申请启动充电
 type ApplyCharge struct {
-	TradeNo   string
 	PileNo    string
 	GunNo     byte
 	StartType byte   // 1 刷卡 2 账号 3 VIN
 	NeedPwd   byte   // 0 不需要 1 需要
-	CardNo    string // 账号或物理卡号（8B BIN，不足补 0）
+	CardNo    string // 账号或物理卡号（8B，不足补 0）
 	Password  string // MD5 16 位小写
 	Vin       string // VIN 码（反序上送）
 }
 
-// BuildApplyCharge 构造申请启动充电消息体。
+// BuildApplyCharge 构造申请启动充电消息体（0x31 / 0xA5）。
 //
-// 字段顺序说明：桩号前必须携带 16 字节交易流水号，
-// 服务端按「交易流水号 + 桩编号 + 枪号」解析固定头，其后为业务字段。
+// 文档 8.1：消息体 = 桩编号(7) + 枪号(1) + 启动方式(1) + 是否需要密码(1)
+// + 账号或物理卡号(8) + 输入密码(16) + VIN 码(17)，共 51 字节，没有交易流水号；
+// 交易流水号由平台在 0x32 / 0xA6 确认帧中生成并回传。
 func BuildApplyCharge(a ApplyCharge) []byte {
-	body := make([]byte, 0, 67)
-	body = append(body, BcdEncode(a.TradeNo, 16)...)
+	body := make([]byte, 0, 51)
 	body = append(body, BcdEncode(a.PileNo, 7)...)
 	body = append(body, a.GunNo, a.StartType, a.NeedPwd)
 	card := make([]byte, 8)
@@ -356,11 +355,342 @@ func BuildRemoteStopAck(pileNo string, gunNo, result, reason byte) []byte {
 	return body
 }
 
+// BuildRemoteParallelAck 构造 0xA3 并充启机回复
+// 交易流水号 16B + 桩号 7B + 枪号 1B + 启动结果 1B + 失败原因 1B + 主辅枪标记 1B + 并充序号 6B
+func BuildRemoteParallelAck(tradeNo, pileNo string, gunNo, result, reason, mainFlag byte, parallelSeq string) []byte {
+	body := make([]byte, 0, 33)
+	body = append(body, BcdEncode(tradeNo, 16)...)
+	body = append(body, BcdEncode(pileNo, 7)...)
+	body = append(body, gunNo, result, reason, mainFlag)
+	body = append(body, BcdEncode(parallelSeq, 6)...)
+	return body
+}
+
 // BuildTimeSyncAck 构造 0x55 对时设置应答：桩编号 7B + 时间 7B
 func BuildTimeSyncAck(pileNo string, t time.Time) []byte {
 	body := make([]byte, 0, 14)
 	body = append(body, BcdEncode(pileNo, 7)...)
 	body = append(body, EncodeCP56(t)...)
+	return body
+}
+
+// ---------------- 充电过程 BMS 报文构造 ----------------
+//
+// 以下帧与 GB/T 27930 充电握手 / 参数配置 / 充电过程 BMS 交互对应，
+// 字段编码逐字节对齐服务端 vcpp 对应上行执行器的解析逻辑。
+
+// ToWireCurrent 电流报文值：实际值 A -> 报文值（×0.1 后减 400 偏移）
+func ToWireCurrent(a float64) uint16 {
+	if a < 0 {
+		a = 0
+	}
+	return uint16((a + 400) * 10)
+}
+
+// BmsInfo 车辆电池 / BMS 参数（充电握手、参数配置、充电机启动完成共用）
+type BmsInfo struct {
+	BmsVersion    [3]byte // BMS 通信协议版本
+	BatteryType   byte    // 电池类型：0x03 磷酸铁锂 0x06 三元 0xFF 其他
+	RatedCapacity float64 // 额定容量 Ah
+	RatedVoltage  float64 // 额定总电压 V
+	Manufacturer  string  // 电池生产厂商（≤4 ASCII）
+	GroupNo       uint32  // 电池组序号
+	ProduceYear   int     // 生产年份（编码时减 1985）
+	ProduceMonth  byte    // 生产月
+	ProduceDay    byte    // 生产日
+	ChargeTimes   uint32  // 充电次数
+	Ownership     byte    // 产权标识：0 租赁 1 车自有
+	Vin           string  // VIN 码
+	BmsSoftVer    string  // BMS 软件版本号（≤8）
+}
+
+// Handshake 0x15 充电握手
+type Handshake struct {
+	BmsInfo
+	TradeNo string
+	PileNo  string
+	GunNo   byte
+}
+
+// BuildHandshake 构造 0x15 充电握手消息体（73 字节）
+func BuildHandshake(h Handshake) []byte {
+	body := make([]byte, 0, 73)
+	body = append(body, BcdEncode(h.TradeNo, 16)...)
+	body = append(body, BcdEncode(h.PileNo, 7)...)
+	body = append(body, h.GunNo)
+	body = append(body, h.BmsVersion[0], h.BmsVersion[1], h.BmsVersion[2])
+	body = append(body, h.BatteryType)
+	body = append(body, u16(ToWireVoltage(h.RatedCapacity))...)
+	body = append(body, u16(ToWireVoltage(h.RatedVoltage))...)
+	mfr := make([]byte, 4)
+	copy(mfr, h.Manufacturer)
+	body = append(body, mfr...)
+	body = append(body, u32(h.GroupNo)...)
+	body = append(body, byte(h.ProduceYear-1985), h.ProduceMonth, h.ProduceDay)
+	body = append(body, u24(h.ChargeTimes)...)
+	body = append(body, h.Ownership, 0x00)
+	body = append(body, vinBytes(h.Vin, false)...)
+	soft := make([]byte, 8)
+	copy(soft, h.BmsSoftVer)
+	body = append(body, soft...)
+	return body
+}
+
+// ParamConfig 0x17 参数配置
+type ParamConfig struct {
+	TradeNo        string
+	PileNo         string
+	GunNo          byte
+	CellMaxVoltage float64 // 单体最高允许充电电压 V（×0.01）
+	MaxCurrent     float64 // 最高允许充电电流 A（×0.1 - 400）
+	TotalEnergy    float64 // 标称总能量 kWh（×0.1）
+	MaxVoltage     float64 // 最高允许充电总电压 V（×0.1）
+	MaxTemp        int     // 最高允许温度 ℃（-50）
+	Soc            float64 // SOC %（×0.1）
+	Voltage        float64 // 当前电池电压 V（×0.1）
+	PileMaxVoltage float64 // 桩最高输出电压 V（×0.1）
+	PileMinVoltage float64 // 桩最低输出电压 V（×0.1）
+	PileMaxCurrent float64 // 桩最大输出电流 A（×0.1 - 400）
+	PileMinCurrent float64 // 桩最小输出电流 A（×0.1 - 400）
+}
+
+// BuildParamConfig 构造 0x17 参数配置消息体（45 字节）
+func BuildParamConfig(p ParamConfig) []byte {
+	body := make([]byte, 0, 45)
+	body = append(body, BcdEncode(p.TradeNo, 16)...)
+	body = append(body, BcdEncode(p.PileNo, 7)...)
+	body = append(body, p.GunNo)
+	body = append(body, u16(uint16(p.CellMaxVoltage*100))...)
+	body = append(body, u16(ToWireCurrent(p.MaxCurrent))...)
+	body = append(body, u16(ToWireVoltage(p.TotalEnergy))...)
+	body = append(body, u16(ToWireVoltage(p.MaxVoltage))...)
+	body = append(body, ToWireTemp(p.MaxTemp))
+	body = append(body, u16(uint16(p.Soc*10))...)
+	body = append(body, u16(ToWireVoltage(p.Voltage))...)
+	body = append(body, u16(ToWireVoltage(p.PileMaxVoltage))...)
+	body = append(body, u16(ToWireVoltage(p.PileMinVoltage))...)
+	body = append(body, u16(ToWireCurrent(p.PileMaxCurrent))...)
+	body = append(body, u16(ToWireCurrent(p.PileMinCurrent))...)
+	return body
+}
+
+// BmsQa 0x23 充电过程 BMS 需求 & 充电机输出
+type BmsQa struct {
+	TradeNo        string
+	PileNo         string
+	GunNo          byte
+	VoltageDemand  float64 // BMS 电压需求 V（×0.1）
+	CurrentDemand  float64 // BMS 电流需求 A（×0.1 - 400）
+	ChargeMode     byte    // 0x01 恒压 0x02 恒流
+	VoltageMeas    float64 // BMS 充电电压测量值 V（×0.1）
+	CurrentMeas    float64 // BMS 充电电流测量值 A（×0.1 - 400）
+	MaxCellVoltage uint16  // 最高单体电压（低 12 位）
+	MaxCellGroup   byte    // 最高单体电压所在组号（高 4 位）
+	Soc            byte    // SOC %
+	RemainMinutes  uint16  // 剩余充电时间 min
+	VoltageOutput  float64 // 桩电压输出值 V（×0.1）
+	CurrentOutput  float64 // 桩电流输出值 A（×0.1 - 400）
+	ChargeMinutes  uint16  // 累计充电时间 min
+}
+
+// BuildBmsQa 构造 0x23 消息体（44 字节）
+func BuildBmsQa(q BmsQa) []byte {
+	body := make([]byte, 0, 44)
+	body = append(body, BcdEncode(q.TradeNo, 16)...)
+	body = append(body, BcdEncode(q.PileNo, 7)...)
+	body = append(body, q.GunNo)
+	body = append(body, u16(ToWireVoltage(q.VoltageDemand))...)
+	body = append(body, u16(ToWireCurrent(q.CurrentDemand))...)
+	body = append(body, q.ChargeMode)
+	body = append(body, u16(ToWireVoltage(q.VoltageMeas))...)
+	body = append(body, u16(ToWireCurrent(q.CurrentMeas))...)
+	cell := uint16(q.MaxCellVoltage&0x0FFF) | uint16(q.MaxCellGroup&0x0F)<<12
+	body = append(body, u16(cell)...)
+	body = append(body, q.Soc)
+	body = append(body, u16(q.RemainMinutes)...)
+	body = append(body, u16(ToWireVoltage(q.VoltageOutput))...)
+	body = append(body, u16(ToWireCurrent(q.CurrentOutput))...)
+	body = append(body, u16(q.ChargeMinutes)...)
+	return body
+}
+
+// BmsStatus 0x25 充电过程 BMS 信息
+type BmsStatus struct {
+	TradeNo     string
+	PileNo      string
+	GunNo       byte
+	MaxCellNo   byte // 最高单体电压所在编号（1 起，编码减 1）
+	MaxTemp     int  // 最高温度 ℃
+	MaxTempNo   byte // 最高温度检测点编号（1 起，编码减 1）
+	MinTemp     int  // 最低温度 ℃
+	MinTempNo   byte // 最低温度检测点编号（1 起，编码减 1）
+	StatusByte1 byte
+	StatusByte2 byte
+}
+
+// BuildBmsStatus 构造 0x25 消息体（31 字节）
+func BuildBmsStatus(s BmsStatus) []byte {
+	body := make([]byte, 0, 31)
+	body = append(body, BcdEncode(s.TradeNo, 16)...)
+	body = append(body, BcdEncode(s.PileNo, 7)...)
+	body = append(body, s.GunNo)
+	body = append(body, s.MaxCellNo-1)
+	body = append(body, ToWireTemp(s.MaxTemp))
+	body = append(body, s.MaxTempNo-1)
+	body = append(body, ToWireTemp(s.MinTemp))
+	body = append(body, s.MinTempNo-1)
+	body = append(body, s.StatusByte1, s.StatusByte2)
+	return body
+}
+
+// ChargeFinish 0x19 充电结束
+type ChargeFinish struct {
+	TradeNo       string
+	PileNo        string
+	GunNo         byte
+	Soc           byte    // 中止 SOC %
+	MinCellVol    float64 // 单体最低电压 V（×0.01）
+	MaxCellVol    float64 // 单体最高电压 V（×0.01）
+	MinTemp       int     // 最低温度 ℃
+	MaxTemp       int     // 最高温度 ℃
+	ChargeMinutes uint16  // 累计充电时间 min
+	Energy        float64 // 输出能量 kWh（×0.1）
+	MotorNo       string  // 充电机编号（≤4）
+}
+
+// BuildChargeFinish 构造 0x19 消息体（39 字节）
+func BuildChargeFinish(c ChargeFinish) []byte {
+	body := make([]byte, 0, 39)
+	body = append(body, BcdEncode(c.TradeNo, 16)...)
+	body = append(body, BcdEncode(c.PileNo, 7)...)
+	body = append(body, c.GunNo)
+	body = append(body, c.Soc)
+	body = append(body, u16(uint16(c.MinCellVol*100))...)
+	body = append(body, u16(uint16(c.MaxCellVol*100))...)
+	body = append(body, ToWireTemp(c.MinTemp))
+	body = append(body, ToWireTemp(c.MaxTemp))
+	body = append(body, u16(c.ChargeMinutes)...)
+	body = append(body, u16(uint16(c.Energy*10))...)
+	motor := make([]byte, 4)
+	copy(motor, c.MotorNo)
+	body = append(body, motor...)
+	return body
+}
+
+// buildStopFrame 0x1D / 0x21 中止帧公共布局：交易流水号 + 桩号 + 枪号 + 中止原因 + 故障原因(2) + 错误原因
+func buildStopFrame(tradeNo, pileNo string, gunNo, stopReason byte, faultReason uint16, errorReason byte) []byte {
+	body := make([]byte, 0, 28)
+	body = append(body, BcdEncode(tradeNo, 16)...)
+	body = append(body, BcdEncode(pileNo, 7)...)
+	body = append(body, gunNo, stopReason)
+	body = append(body, u16(faultReason)...)
+	body = append(body, errorReason)
+	return body
+}
+
+// BuildBmsStop 构造 0x1D 充电阶段 BMS 中止
+func BuildBmsStop(tradeNo, pileNo string, gunNo, stopReason byte, faultReason uint16, errorReason byte) []byte {
+	return buildStopFrame(tradeNo, pileNo, gunNo, stopReason, faultReason, errorReason)
+}
+
+// BuildMotorStop 构造 0x21 充电阶段充电机中止
+func BuildMotorStop(tradeNo, pileNo string, gunNo, stopReason byte, faultReason uint16, errorReason byte) []byte {
+	return buildStopFrame(tradeNo, pileNo, gunNo, stopReason, faultReason, errorReason)
+}
+
+// BuildError 构造 0x1B 错误报文：交易流水号 + 桩号 + 枪号 + 8 字节错误位（全 0 表示正常）
+func BuildError(tradeNo, pileNo string, gunNo byte, errorBits [8]byte) []byte {
+	body := make([]byte, 0, 32)
+	body = append(body, BcdEncode(tradeNo, 16)...)
+	body = append(body, BcdEncode(pileNo, 7)...)
+	body = append(body, gunNo)
+	body = append(body, errorBits[:]...)
+	return body
+}
+
+// MotorStart 0x4F 充电机启动完成（V2.1）
+type MotorStart struct {
+	BmsInfo
+	TradeNo     string
+	PileNo      string
+	GunNo       byte
+	StartResult byte    // 启动结果 0x00 成功 0x01 失败
+	FailReason  uint16  // 失败原因
+	MeterValue  float64 // 当前电表总值 kWh（×0.0001，5B BIN）
+}
+
+// BuildMotorStart 构造 0x4F 充电机启动完成消息体（V2.1，83 字节）
+func BuildMotorStart(m MotorStart) []byte {
+	body := make([]byte, 0, 83)
+	body = append(body, BcdEncode(m.TradeNo, 16)...)
+	body = append(body, BcdEncode(m.PileNo, 7)...)
+	body = append(body, m.GunNo)
+	body = append(body, m.StartResult)
+	body = append(body, u16(m.FailReason)...)
+	body = append(body, Uint64ToBin5(uint64(m.MeterValue*10000))...)
+	body = append(body, u16(ToWireVoltage(m.RatedVoltage))...)
+	body = append(body, m.BmsVersion[0], m.BmsVersion[1], m.BmsVersion[2])
+	body = append(body, m.BatteryType)
+	body = append(body, u16(ToWireVoltage(m.RatedCapacity))...)
+	body = append(body, u16(ToWireVoltage(m.RatedVoltage))...)
+	mfr := make([]byte, 4)
+	copy(mfr, m.Manufacturer)
+	body = append(body, mfr...)
+	body = append(body, u32(m.GroupNo)...)
+	body = append(body, byte(m.ProduceYear-1985), m.ProduceMonth, m.ProduceDay)
+	body = append(body, u24(m.ChargeTimes)...)
+	body = append(body, m.Ownership, 0x00)
+	body = append(body, vinBytes(m.Vin, false)...)
+	soft := make([]byte, 8)
+	copy(soft, m.BmsSoftVer)
+	body = append(body, soft...)
+	return body
+}
+
+// BuildVinUpload 构造 0xA9 充电桩上报 VIN 码：桩号(7) + 枪号(1) + VIN(17 反序) + 当前时间(7)
+func BuildVinUpload(pileNo string, gunNo byte, vin string, t time.Time) []byte {
+	body := make([]byte, 0, 32)
+	body = append(body, BcdEncode(pileNo, 7)...)
+	body = append(body, gunNo)
+	body = append(body, vinBytes(vin, true)...)
+	body = append(body, EncodeCP56(t)...)
+	return body
+}
+
+// DeviceError 0x50 设备故障上送 / 0x4B 设备故障复位上送
+type DeviceError struct {
+	PileNo    string
+	GunNo     byte
+	ErrorType byte // 0x01 车 0x02 车桩交互 0x03 桩/平台 0x04 桩 0x05 自定义
+	ErrorCode uint16
+	Time      time.Time
+}
+
+// BuildDeviceError 构造 0x50 / 0x4B 消息体：桩号(7) + 枪号(1) + 故障类型(1) + 故障编码(2) + 时间(7)
+func BuildDeviceError(d DeviceError) []byte {
+	body := make([]byte, 0, 18)
+	body = append(body, BcdEncode(d.PileNo, 7)...)
+	body = append(body, d.GunNo)
+	body = append(body, d.ErrorType)
+	body = append(body, u16(d.ErrorCode)...)
+	body = append(body, EncodeCP56(d.Time)...)
+	return body
+}
+
+// BuildLockUp 构造 0x61 地锁数据上送：桩号(7) + 枪号(1) + 车位锁状态(1) + 车位状态(1) + 地锁电量状态(1) + 报警状态(1) + 预留(4)
+func BuildLockUp(pileNo string, gunNo, lockStatus, parkingStatus, powerStatus, alarmStatus byte) []byte {
+	body := make([]byte, 0, 16)
+	body = append(body, BcdEncode(pileNo, 7)...)
+	body = append(body, gunNo, lockStatus, parkingStatus, powerStatus, alarmStatus)
+	body = append(body, 0x00, 0x00, 0x00, 0x00)
+	return body
+}
+
+// BuildQrSendAck 构造 0x9B 桩应答平台下发二维码：桩号(7) + 枪号(1) + 获取结果(1)
+func BuildQrSendAck(pileNo string, gunNo, result byte) []byte {
+	body := make([]byte, 0, 9)
+	body = append(body, BcdEncode(pileNo, 7)...)
+	body = append(body, gunNo, result)
 	return body
 }
 
@@ -395,7 +725,7 @@ type TradeRecord struct {
 	HalfHourKwh []float64
 }
 
-// BuildTrade 构造交易记录消息体（按版本选择 0x3B / 0x3D 布局）
+// BuildTrade 构造交易记录消息体（按版本选择 0x3B / 0x3D / 0xB3 布局）
 func (v *Spec) BuildTrade(r TradeRecord) []byte {
 	if v.Code == V21 {
 		return buildTradeV21(r)
@@ -403,7 +733,18 @@ func (v *Spec) BuildTrade(r TradeRecord) []byte {
 	if v.Code == V17 || v.Code == V18 {
 		return buildTradeV17(r)
 	}
+	if len(r.Rates) > 4 {
+		return buildTradeV15DeepValley(r)
+	}
 	return buildTradeV15(r)
+}
+
+// TradeCmdFor 根据费率段数返回交易记录帧类型（V1.5 / V1.6 深谷 5 段用 0xB3）
+func (v *Spec) TradeCmdFor(rateCount int) byte {
+	if (v.Code == V15 || v.Code == V16) && rateCount > 4 {
+		return CmdTradeDeepValley
+	}
+	return v.TradeCmd
 }
 
 // buildTradeV15 0x3B（V1.5 / V1.6）：固定尖峰平谷 4 段，含电表起止值
@@ -415,6 +756,30 @@ func buildTradeV15(r TradeRecord) []byte {
 	body = append(body, EncodeCP56(r.StartTime)...)
 	body = append(body, EncodeCP56(r.EndTime)...)
 	for i := 0; i < 4; i++ {
+		body = append(body, rateBlock(r.Rates, i)...)
+	}
+	body = append(body, Uint64ToBin5(uint64(r.MeterStart*10000))...)
+	body = append(body, Uint64ToBin5(uint64(r.MeterEnd*10000))...)
+	body = append(body, u32(ToWireQuantity(r.TotalEnergy))...)
+	body = append(body, u32(ToWireQuantity(r.LossEnergy))...)
+	body = append(body, u32(ToWireQuantity(r.Amount))...)
+	body = append(body, vinBytes(r.Vin, false)...)
+	body = append(body, r.TradeType)
+	body = append(body, EncodeCP56(r.TradeTime)...)
+	body = append(body, r.StopReason)
+	body = append(body, u64(r.CardNo)...)
+	return body
+}
+
+// buildTradeV15DeepValley 0xB3（V1.5 / V1.6 深谷）：0x3B 基础上追加深谷段 16 字节，共 174 字节
+func buildTradeV15DeepValley(r TradeRecord) []byte {
+	body := make([]byte, 0, 174)
+	body = append(body, BcdEncode(r.TradeNo, 16)...)
+	body = append(body, BcdEncode(r.PileNo, 7)...)
+	body = append(body, r.GunNo)
+	body = append(body, EncodeCP56(r.StartTime)...)
+	body = append(body, EncodeCP56(r.EndTime)...)
+	for i := 0; i < 5; i++ {
 		body = append(body, rateBlock(r.Rates, i)...)
 	}
 	body = append(body, Uint64ToBin5(uint64(r.MeterStart*10000))...)
@@ -638,14 +1003,14 @@ func ParseApplyChargeAck(body []byte) ApplyChargeAck {
 	}
 	switch {
 	case len(body) >= 40:
-		// V1.8+ 0xA6：余额之后携带 2B 最大功率，再跟鉴权标志与失败原因
+		// V1.8+ 0xA6：余额之后携带 2B 最大功率，再跟鉴权标志与失败原因；V2.1 再追加 SOC 限制 + 电量限制
 		ack.MaxPower = float64(U16LE(body[36:38]))
 		ack.AuthFlag = body[38]
 		ack.FailReason = body[39]
-	case len(body) >= 26:
-		// V1.5~V1.7 0x32：流水号 + 桩号 + 枪号 + 结果(2B)
-		ack.AuthFlag = body[24]
-		ack.FailReason = body[25]
+	case len(body) >= 38:
+		// V1.5~V1.7 0x32：流水号 + 桩号 + 枪号 + 逻辑卡号(8) + 余额(4) + 鉴权标志 + 失败原因
+		ack.AuthFlag = body[36]
+		ack.FailReason = body[37]
 	}
 	return ack
 }
@@ -723,6 +1088,15 @@ func ParseReadRealTime(body []byte) (pileNo string, gunNo byte) {
 func u16(v uint16) []byte {
 	b := make([]byte, 2)
 	PutU16LE(b, v)
+	return b
+}
+
+// u24 写入 3 字节小端无符号数
+func u24(v uint32) []byte {
+	b := make([]byte, 3)
+	b[0] = byte(v)
+	b[1] = byte(v >> 8)
+	b[2] = byte(v >> 16)
 	return b
 }
 
