@@ -8,7 +8,6 @@ const props = defineProps<{
   fuels: FuelOption[]
   orders: FuelOrder[]
   pushes: PushMessage[]
-  pushTarget: string
 }>()
 const emit = defineEmits<{
   (e: 'edit', d: DispenserView): void
@@ -79,22 +78,6 @@ const toggle = (id: string) => {
           <div class="text-[11px] text-mute">油枪数</div>
           <div class="text-[13px] truncate">{{ dispenser.nozzleCount }}</div>
         </div>
-      </div>
-
-      <div class="rounded-xl bg-ink-850 border border-line px-3 py-2.5">
-        <div class="text-[13px] font-semibold">统一油价</div>
-        <div class="mt-1.5 flex flex-wrap gap-1.5">
-          <span
-            v-for="f in fuels"
-            :key="f.code"
-            class="px-2 py-0.5 rounded-full border border-line text-[11px]"
-            :style="{ color: f.color }"
-          >
-            {{ f.code }} · {{ f.category }}
-          </span>
-        </div>
-        <div class="mt-1.5 text-[11px] text-mute">数据推送（全站公共）：{{ pushTarget }}</div>
-        <div class="mt-0.5 text-[11px] text-mute">油价与推送通道均为油站公共配置，请在左侧「推送配置」中修改。</div>
       </div>
 
       <!-- 油枪卡片 -->

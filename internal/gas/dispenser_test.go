@@ -173,15 +173,6 @@ func TestGenerateDispensersNumbering(t *testing.T) {
 	}
 }
 
-// TestRabbitRoutingKeyPlaceholder 路由键中的占位符替换为实际机号 / 枪号
-func TestRabbitRoutingKeyPlaceholder(t *testing.T) {
-	cfg := store.DefaultRabbitMQ()
-	got := rabbitRoutingKey(cfg.RoutingKeyProgress, FuelProgress{DispenserNo: "02", NozzleNo: "3"})
-	if got != "vcpp.gas.02.3.progress" {
-		t.Fatalf("路由键占位符替换错误: %s", got)
-	}
-}
-
 // TestPushOrderRecorded 订单推送后写入历史，供界面展示
 func TestPushOrderRecorded(t *testing.T) {
 	logBus, err := logger.New(t.TempDir())
@@ -228,6 +219,9 @@ func TestPushOrderRecorded(t *testing.T) {
 // TestPushChannelTarget rabbitmq / http 通道分别给出路由键与完整 URL
 func TestPushChannelTarget(t *testing.T) {
 	gas := store.DefaultGas()
+	gas.RabbitMQ.RoutingKeyProgress = "test.gas.progress"
+	gas.HTTP.BaseURL = "http://10.88.0.81:18083"
+	gas.HTTP.PathOrder = "/api/gas/fuel/order"
 	rabbit := NewPusher(gas, func(PushMessage) {})
 	if rabbit.Channel() != ChannelRabbit {
 		t.Fatalf("通道标识错误: %s", rabbit.Channel())
@@ -239,7 +233,7 @@ func TestPushChannelTarget(t *testing.T) {
 	if err := rabbit.PushProgress(FuelProgress{DispenserNo: "01", NozzleNo: "2"}); !errors.Is(err, ErrNotImplemented) {
 		t.Fatalf("推送通道尚未实装，应返回 ErrNotImplemented，实际 %v", err)
 	}
-	if rabbitMsg.Target != "vcpp.gas.01.2.progress" {
+	if rabbitMsg.Target != "test.gas.progress" {
 		t.Fatalf("RabbitMQ 路由键错误: %s", rabbitMsg.Target)
 	}
 

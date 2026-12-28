@@ -174,18 +174,18 @@ last-start-charge:          # 最近一次「启动充电」表单填写内容�
 gas:                        # 加油站（全站公共配置，所有油机共用）
     push-mode: rabbitmq     # none / rabbitmq / http
     rabbitmq:               # RabbitMQ 推送（AMQP 端口，默认 5672）
-        host: 10.88.0.81
+        host: ""
         port: 5672
-        username: guest
-        password: guest
+        username: ""
+        password: ""
         vhost: /
-        exchange: vcpp.gas
-        routing-key-progress: vcpp.gas.{dispenser}.{nozzle}.progress
-        routing-key-order: vcpp.gas.{dispenser}.{nozzle}.order
+        exchange: ""
+        routing-key-progress: ""
+        routing-key-order: ""
     http:                   # HTTP POST JSON 推送
-        base-url: http://10.88.0.81:18083
-        path-progress: /api/gas/fuel/progress
-        path-order: /api/gas/fuel/order
+        base-url: ""
+        path-progress: ""
+        path-order: ""
         token: ""
         timeout-sec: 10
     prices:                 # 统一油价（元 / 升，两位小数）

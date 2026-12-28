@@ -70,12 +70,7 @@ const (
 	defaultHTTPTimeoutSec  = 10
 	defaultRabbitPort      = 5672
 	defaultTankVolumeL     = 60
-	defaultRabbitHost      = "10.88.0.81"
-	defaultRabbitUser      = "guest"
-	defaultRabbitPass      = "guest"
 	defaultRabbitVhost     = "/"
-	defaultRabbitExchange  = "vcpp.gas"
-	defaultHTTPBaseURL     = "http://10.88.0.81:18083"
 )
 
 // 数据推送形式
@@ -210,7 +205,7 @@ func FuelPriceOf(prices []FuelPrice, code string) float64 {
 }
 
 // RabbitMQConfig RabbitMQ 推送配置（AMQP 0-9-1）。
-// 5672 为 RabbitMQ 默认 AMQP 端口；进度 / 订单以 routing key 区分，支持 {dispenser} / {nozzle} 占位符。
+// 5672 为 RabbitMQ 默认 AMQP 端口；进度 / 订单以 routing key 区分。
 type RabbitMQConfig struct {
 	Host              string `json:"host" yaml:"host"`                              // 服务器地址
 	Port              int    `json:"port" yaml:"port"`                              // AMQP 端口
@@ -301,25 +296,15 @@ func DefaultGas() GasConfig {
 // DefaultRabbitMQ RabbitMQ 推送默认配置
 func DefaultRabbitMQ() RabbitMQConfig {
 	return RabbitMQConfig{
-		Host:              defaultRabbitHost,
-		Port:              defaultRabbitPort,
-		Username:          defaultRabbitUser,
-		Password:          defaultRabbitPass,
-		Vhost:             defaultRabbitVhost,
-		Exchange:          defaultRabbitExchange,
-		RoutingKeyProgress: "vcpp.gas.{dispenser}.{nozzle}.progress",
-		RoutingKeyOrder:   "vcpp.gas.{dispenser}.{nozzle}.order",
+		Port:  defaultRabbitPort,
+		Vhost: defaultRabbitVhost,
 	}
 }
 
 // DefaultHTTPPush HTTP 推送默认配置
 func DefaultHTTPPush() HTTPPushConfig {
 	return HTTPPushConfig{
-		BaseURL:      defaultHTTPBaseURL,
-		PathProgress: "/api/gas/fuel/progress",
-		PathOrder:    "/api/gas/fuel/order",
-		Token:        "",
-		TimeoutSec:   defaultHTTPTimeoutSec,
+		TimeoutSec: defaultHTTPTimeoutSec,
 	}
 }
 
@@ -441,7 +426,6 @@ const configTemplate = `# vcpp-emulator 运行配置
 # - gas.push-mode 数据推送形式：none 不推送 / rabbitmq 推送到 RabbitMQ / http 以 JSON 形式 POST 到接口。
 # - gas.rabbitmq：host + port（AMQP 端口，默认 5672）、username / password、vhost 虚拟主机、
 #   exchange 交换机、routing-key-progress 进度路由键、routing-key-order 订单路由键。
-#   路由键支持 {dispenser} 与 {nozzle} 占位符，运行时替换为油机号与枪号。
 # - gas.http：base-url 接口基址、path-progress 进度推送路径、path-order 订单推送路径、
 #   token 可选鉴权令牌、timeout-sec 超时[1,60]。
 # - gas.prices 统一油价：按油号配置单价（元/升，两位小数），油号取自

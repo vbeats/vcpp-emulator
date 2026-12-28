@@ -11,19 +11,19 @@ const emit = defineEmits<{
 const DEFAULTS: GasConfig = {
   pushMode: 'rabbitmq',
   rabbitmq: {
-    host: '10.88.0.81',
+    host: '',
     port: 5672,
-    username: 'guest',
-    password: 'guest',
+    username: '',
+    password: '',
     vhost: '/',
-    exchange: 'vcpp.gas',
-    routingKeyProgress: 'vcpp.gas.{dispenser}.{nozzle}.progress',
-    routingKeyOrder: 'vcpp.gas.{dispenser}.{nozzle}.order',
+    exchange: '',
+    routingKeyProgress: '',
+    routingKeyOrder: '',
   },
   http: {
-    baseUrl: 'http://10.88.0.81:18083',
-    pathProgress: '/api/gas/fuel/progress',
-    pathOrder: '/api/gas/fuel/order',
+    baseUrl: '',
+    pathProgress: '',
+    pathOrder: '',
     token: '',
     timeoutSec: 10,
   },
@@ -100,7 +100,6 @@ const setPrice = (code: string, v: string) => {
               <span class="text-[11px] text-mute">服务器地址</span>
               <input
                 v-model="form.rabbitmq.host"
-                placeholder="10.88.0.81"
                 class="mt-1 w-full px-2 py-1 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 font-mono text-[13px]"
               />
             </label>
@@ -146,14 +145,14 @@ const setPrice = (code: string, v: string) => {
             />
           </label>
           <label class="block">
-            <span class="text-[11px] text-mute">进度路由键（{dispenser} / {nozzle} 为占位符）</span>
+            <span class="text-[11px] text-mute">进度路由键</span>
             <input
               v-model="form.rabbitmq.routingKeyProgress"
               class="mt-1 w-full px-2 py-1 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 font-mono text-[13px]"
             />
           </label>
           <label class="block">
-            <span class="text-[11px] text-mute">订单路由键（{dispenser} / {nozzle} 为占位符）</span>
+            <span class="text-[11px] text-mute">订单路由键</span>
             <input
               v-model="form.rabbitmq.routingKeyOrder"
               class="mt-1 w-full px-2 py-1 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 font-mono text-[13px]"
@@ -168,7 +167,6 @@ const setPrice = (code: string, v: string) => {
             <span class="text-[11px] text-mute">接口基址</span>
             <input
               v-model="form.http.baseUrl"
-              placeholder="http://10.88.0.81:18083"
               class="mt-1 w-full px-2 py-1 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 font-mono text-[13px]"
             />
           </label>

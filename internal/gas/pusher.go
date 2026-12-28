@@ -77,8 +77,7 @@ func (p *nonePusher) PushProgress(FuelProgress) error {
 func (p *nonePusher) PushOrder(FuelOrder) error { return nil }
 
 // rabbitmqPusher RabbitMQ 推送通道（AMQP 0-9-1）。
-// 交换机与路由键由配置给出，路由键支持 {dispenser} / {nozzle} 占位符；
-// 实际 AMQP 连接与 publish 待后续版本接入客户端后补齐。
+// 交换机与路由键由配置给出，实际 AMQP 连接与 publish 待后续版本接入客户端后补齐。
 type rabbitmqPusher struct {
 	cfg  store.RabbitMQConfig
 	emit func(PushMessage)
@@ -106,25 +105,8 @@ func (p *rabbitmqPusher) push(kind, routingKey string, body any) error {
 	if err != nil {
 		return fmt.Errorf("序列化推送报文失败: %w", err)
 	}
-	p.emit(PushMessage{Kind: kind, Channel: ChannelRabbit, Target: rabbitRoutingKey(routingKey, body), Payload: string(payload)})
+	p.emit(PushMessage{Kind: kind, Channel: ChannelRabbit, Target: routingKey, Payload: string(payload)})
 	return ErrNotImplemented
-}
-
-// rabbitRoutingKey 把路由键模板中的 {dispenser} / {nozzle} 替换为实际编号
-func rabbitRoutingKey(tpl string, body any) string {
-	dispenser, nozzle := "-", "-"
-	switch v := body.(type) {
-	case FuelProgress:
-		dispenser, nozzle = v.DispenserNo, v.NozzleNo
-	case *FuelProgress:
-		dispenser, nozzle = v.DispenserNo, v.NozzleNo
-	case FuelOrder:
-		dispenser, nozzle = v.DispenserNo, v.NozzleNo
-	case *FuelOrder:
-		dispenser, nozzle = v.DispenserNo, v.NozzleNo
-	}
-	out := strings.ReplaceAll(tpl, "{dispenser}", dispenser)
-	return strings.ReplaceAll(out, "{nozzle}", nozzle)
 }
 
 // httpPusher HTTP POST JSON 推送通道。

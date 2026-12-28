@@ -532,7 +532,6 @@ onBeforeUnmount(() => {
               :fuels="fuels"
               :orders="orders"
               :pushes="pushes"
-              :push-target="pushTarget"
               @edit="editDispenser"
               @start="fuelForm = { open: true, nozzleNo: $event }"
               @stop="stopFuel"
