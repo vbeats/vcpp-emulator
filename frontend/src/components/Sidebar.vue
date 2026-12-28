@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { PileView } from '../types'
+import { formatPrice, pileCurrentSlot, useCurrentSlot } from '../billing'
 
 defineProps<{ piles: PileView[]; selectedId: string }>()
 const emit = defineEmits<{
@@ -8,7 +9,10 @@ const emit = defineEmits<{
   (e: 'edit', pile: PileView): void
   (e: 'remove', id: string): void
   (e: 'toggle', pile: PileView): void
+  (e: 'billing', pile: PileView): void
 }>()
+
+const slotIndex = useCurrentSlot()
 
 const STATUS: Record<string, { text: string; dot: string }> = {
   offline: { text: '未连接', dot: 'bg-mute' },
@@ -52,6 +56,14 @@ const onlineGuns = (p: PileView) => p.guns?.filter((g) => g.status === 'charging
           <span>{{ p.versionDesc || p.version }}</span>
           <span>{{ p.gunCount }} 枪</span>
           <span v-if="onlineGuns(p)" class="text-accent">充电 {{ onlineGuns(p) }}</span>
+          <button
+            v-if="pileCurrentSlot(p, slotIndex)"
+            class="ml-auto px-1.5 py-0.5 rounded border border-accent/40 bg-accent/10 text-accent font-mono shrink-0 hover:bg-accent/20 transition"
+            title="点击查看全天时段电价"
+            @click.stop="emit('billing', p)"
+          >
+            {{ pileCurrentSlot(p, slotIndex)?.name }} ¥{{ formatPrice(pileCurrentSlot(p, slotIndex)?.price) }}
+          </button>
         </div>
         <div v-if="p.lastError" class="mt-1 text-[11px] text-rose-600 truncate" :title="p.lastError">{{ p.lastError }}</div>
         <div class="mt-1.5 flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition">

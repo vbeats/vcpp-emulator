@@ -15,6 +15,8 @@ import StartChargeDialog from './components/StartChargeDialog.vue'
 import DispenserDialog from './components/DispenserDialog.vue'
 import StartFuelDialog from './components/StartFuelDialog.vue'
 import GasConfigDialog from './components/GasConfigDialog.vue'
+import BillingDialog from './components/BillingDialog.vue'
+import { useCurrentSlot } from './billing'
 import { type ModuleKey } from './modules'
 import { api, normalizeDispensers, normalizePiles } from './api'
 import type {
@@ -56,6 +58,9 @@ const chargeForm = ref<{ open: boolean; gunNo: number }>({ open: false, gunNo: 1
 const dispenserForm = ref<{ open: boolean; editing: DispenserConfig | null }>({ open: false, editing: null })
 const fuelForm = ref<{ open: boolean; nozzleNo: string }>({ open: false, nozzleNo: '1' })
 const gasConfigForm = ref<{ open: boolean }>({ open: false })
+const billingForm = ref<{ open: boolean; pileId: string }>({ open: false, pileId: '' })
+const billingPile = computed(() => piles.value.find((p) => p.id === billingForm.value.pileId) ?? null)
+const billingSlotIndex = useCurrentSlot()
 
 const toasts = ref<{ id: number; text: string; ok: boolean }[]>([])
 
@@ -475,6 +480,7 @@ onBeforeUnmount(() => {
           @edit="editPile"
           @remove="removePile"
           @toggle="togglePile"
+          @billing="billingForm = { open: true, pileId: $event.id }"
         />
 
         <div class="flex-1 min-w-0">
@@ -486,6 +492,7 @@ onBeforeUnmount(() => {
             @stop="stopCharge"
             @plug="setPlug"
             @fault="setFault"
+            @billing="billingForm = { open: true, pileId: $event.id }"
           />
         </div>
       </template>
@@ -527,7 +534,7 @@ onBeforeUnmount(() => {
         <span class="text-[13px] font-semibold tracking-widest" style="writing-mode: vertical-rl">通信日志</span>
         <span class="text-[14px] leading-none">‹</span>
       </button>
-      <div v-else class="w-[380px] shrink-0 min-w-0">
+      <div v-else class="w-[480px] shrink-0 min-w-0">
         <LogPanel :logs="logs" :log-dir="logDir" @collapse="logCollapsed = true" />
       </div>
     </div>
@@ -572,6 +579,14 @@ onBeforeUnmount(() => {
       :fuels="fuels"
       @submit="submitGasConfig"
       @close="gasConfigForm = { open: false }"
+    />
+
+    <BillingDialog
+      :open="billingForm.open"
+      :pile-no="billingPile?.pileNo ?? ''"
+      :billing="billingPile?.billingModel ?? null"
+      :current-slot="billingSlotIndex"
+      @close="billingForm = { open: false, pileId: '' }"
     />
 
     <!-- 轻提示 -->

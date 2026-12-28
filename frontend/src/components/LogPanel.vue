@@ -78,7 +78,7 @@ watch(
       </button>
     </header>
 
-    <div ref="body" class="flex-1 min-h-0 overflow-y-auto px-2 py-1.5 font-mono text-[13px] leading-[18px]">
+    <div ref="body" class="flex-1 min-h-0 overflow-auto px-2 py-1.5 font-mono text-[13px] leading-[18px]">
       <div
         v-for="e in filtered"
         :key="e.id"
@@ -92,9 +92,9 @@ watch(
           <span class="px-1 rounded border text-[11px] leading-4 shrink-0" :class="dirClass(e.dir)">{{ e.dir }}</span>
           <span v-if="e.pile" class="text-mute shrink-0">{{ e.pile }}<span v-if="e.gun">·{{ e.gun }}</span></span>
           <span v-if="e.cmd" class="text-accent-2 shrink-0">{{ e.cmd }}</span>
-          <span class="flex-1 break-all">{{ e.message }}</span>
+          <span class="flex-1 whitespace-nowrap min-w-max">{{ e.message }}</span>
         </div>
-        <pre v-if="e.hex && expanded.includes(e.id)" class="mt-1 mb-1 px-2 py-1.5 rounded bg-ink-850 border border-line/60 whitespace-pre-wrap break-all text-[11px] text-mute">{{ e.hex }}</pre>
+        <pre v-if="e.hex && expanded.includes(e.id)" class="mt-1 mb-1 px-2 py-1.5 rounded bg-ink-850 border border-line/60 whitespace-pre text-[11px] text-mute">{{ e.hex }}</pre>
       </div>
       <div v-if="!filtered.length" class="px-2 py-6 text-center text-mute">暂无日志</div>
     </div>

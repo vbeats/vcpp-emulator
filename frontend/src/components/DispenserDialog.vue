@@ -27,9 +27,12 @@ watch(
 </script>
 
 <template>
-  <div v-if="open" class="fixed inset-0 z-50 grid place-items-center bg-black/25 backdrop-blur-sm" @click.self="emit('close')">
+  <div v-if="open" class="fixed inset-0 z-50 grid place-items-center bg-black/25 backdrop-blur-sm">
     <div class="panel glow w-[420px] p-4 space-y-3">
-      <div class="text-[14px] font-semibold">{{ editing?.id ? '编辑加油机' : '新增加油机' }}</div>
+      <div class="flex items-center justify-between gap-3">
+        <div class="text-[14px] font-semibold">{{ editing?.id ? '编辑加油机' : '新增加油机' }}</div>
+        <button class="shrink-0 w-6 h-6 flex items-center justify-center rounded-md text-[16px] leading-none text-mute hover:text-fg hover:bg-ink-850 transition" title="关闭" @click="emit('close')">×</button>
+      </div>
 
       <div class="space-y-2.5">
         <label class="block">

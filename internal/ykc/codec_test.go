@@ -262,3 +262,72 @@ func TestDeepValleyTrade(t *testing.T) {
 		t.Fatalf("V1.5 普通交易帧应为 0x3B，实际 0x%02X", cmd)
 	}
 }
+
+func TestParseQrPrefix(t *testing.T) {
+	pileNo := "37000005270005"
+	prefix := "https://xxx.com?No=37000005270005"
+	body := append(BcdEncode(pileNo, 7), 0x00, byte(len(prefix)))
+	body = append(body, []byte(prefix)...)
+
+	gotPrefix, gotFormat := ParseQrPrefix(body)
+	if gotFormat != 0x00 {
+		t.Fatalf("二维码格式应为 0x00，实际 0x%02X", gotFormat)
+	}
+	if gotPrefix != prefix {
+		t.Fatalf("二维码前缀不符：期望 %q 实际 %q", prefix, gotPrefix)
+	}
+
+	// 前缀长度字段被篡改为超过实际长度时，应按剩余字节截断而非越界
+	bad := append(BcdEncode(pileNo, 7), 0x01, 0xFF)
+	bad = append(bad, []byte("abc")...)
+	gotPrefix, gotFormat = ParseQrPrefix(bad)
+	if gotFormat != 0x01 {
+		t.Fatalf("二维码格式应为 0x01，实际 0x%02X", gotFormat)
+	}
+	if gotPrefix != "abc" {
+		t.Fatalf("超长长度应截断为实际内容，实际 %q", gotPrefix)
+	}
+
+	// 长度不足时返回空前缀
+	if p, _ := ParseQrPrefix([]byte{0x01, 0x02, 0x03}); p != "" {
+		t.Fatalf("短报文应返回空前缀，实际 %q", p)
+	}
+}
+
+func TestParseQrSend(t *testing.T) {
+	url := "http://www.baidu.com"
+
+	// 0x9C：枪号(1) + URL 长度(2B 小端) + URL
+	body := []byte{0x01, byte(len(url)), byte(len(url) >> 8)}
+	body = append(body, []byte(url)...)
+	gunNo, got := ParseQrSend(body)
+	if gunNo != 0x01 {
+		t.Fatalf("0x9C 枪号应为 0x01，实际 0x%02X", gunNo)
+	}
+	if got != url {
+		t.Fatalf("0x9C URL 不符：期望 %q 实际 %q", url, got)
+	}
+
+	// 0x9E：桩编号(7B BCD) + 枪号(1) + URL 长度(2B 小端) + URL
+	pileNo := "32010200000001"
+	body2 := append(BcdEncode(pileNo, 7), 0x02, byte(len(url)), byte(len(url)>>8))
+	body2 = append(body2, []byte(url)...)
+	gotPile, gotGun, gotURL := ParseQrSend2(body2)
+	if gotPile != pileNo {
+		t.Fatalf("0x9E 桩号不符：期望 %s 实际 %s", pileNo, gotPile)
+	}
+	if gotGun != 0x02 {
+		t.Fatalf("0x9E 枪号应为 0x02，实际 0x%02X", gotGun)
+	}
+	if gotURL != url {
+		t.Fatalf("0x9E URL 不符：期望 %q 实际 %q", url, gotURL)
+	}
+
+	// 短报文返回零值
+	if g, u := ParseQrSend([]byte{0x01}); g != 0 || u != "" {
+		t.Fatalf("0x9C 短报文应返回零值，实际 枪号 %d URL %q", g, u)
+	}
+	if pn, g, u := ParseQrSend2([]byte{0x01, 0x02, 0x03}); pn != "" || g != 0 || u != "" {
+		t.Fatalf("0x9E 短报文应返回零值，实际 桩号 %q 枪号 %d URL %q", pn, g, u)
+	}
+}

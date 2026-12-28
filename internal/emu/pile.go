@@ -64,6 +64,7 @@ type gun struct {
 	lastBms       time.Time
 	maxVoltage    float64
 	maxCurrent    float64
+	qrCode        string // 平台按枪下发的完整二维码内容（0x9C/0x9E），空则回退前缀拼接
 	dirty         bool // 状态变位，需要立即上送实时数据
 }
 
@@ -83,6 +84,7 @@ type Pile struct {
 	recvFrames int64
 	billing    *ykc.BillingModel
 	connectedAt *time.Time
+	qrPrefix   string // 平台下发的二维码前缀（不含枪号），断线后清空
 	guns       []*gun
 
 	// 以下字段仅由运行协程访问
@@ -179,6 +181,7 @@ func (p *Pile) Stop() {
 	p.loggedIn = false
 	p.connected = false
 	p.connectedAt = nil
+	p.clearQrLocked()
 	p.mu.Unlock()
 }
 
@@ -274,6 +277,7 @@ func (p *Pile) serveOnce(ctx context.Context, appCfg store.AppConfig) {
 		p.loggedIn = false
 		p.connected = false
 		p.connectedAt = nil
+		p.clearQrLocked()
 		p.mu.Unlock()
 		p.log.Infof("桩 %s 连接已断开 %s", p.cfg.PileNo, addr)
 	}()
@@ -1007,7 +1011,7 @@ func (p *Pile) handleDown(f ykc.Frame) {
 	case ykc.CmdRemoteLock:
 		_ = p.send(ykc.CmdRemoteLockAck, append(append(ykc.BcdEncode(p.cfg.PileNo, 7), 0x00), make([]byte, 4)...), "遥控地锁应答")
 	case ykc.CmdQrPrefix:
-		_ = p.send(ykc.CmdQrPrefixAck, append(ykc.BcdEncode(p.cfg.PileNo, 7), 0x00), "二维码前缀应答")
+		p.handleQrPrefix(f)
 	case ykc.CmdQrSetting:
 		_ = p.send(ykc.CmdQrSettingAck, append(ykc.BcdEncode(p.cfg.PileNo, 7), 0x00, 0x00), "二维码设置应答")
 	case ykc.CmdPlatformConnect:
@@ -1016,18 +1020,80 @@ func (p *Pile) handleDown(f ykc.Frame) {
 		_ = p.send(ykc.CmdParamSetting2Ack, append(ykc.BcdEncode(p.cfg.PileNo, 7), 0x00, 0x00), "参数设置应答")
 	case ykc.CmdMotorStartAck, ykc.CmdDeviceErrorAck, ykc.CmdDeviceErrorResetAck, ykc.CmdVinUploadAck:
 		// 平台确认类帧，无需应答
-	case ykc.CmdQrSend, ykc.CmdQrSend2:
-		// V1.6 平台下发二维码，桩应答 0x9B（枪号取报文第 8 字节，缺省 1）
-		gunNo := byte(0x01)
-		if len(f.Body) >= 8 {
-			gunNo = f.Body[7]
-		}
-		_ = p.send(ykc.CmdQrSendAck, ykc.BuildQrSendAck(p.cfg.PileNo, gunNo, 0x01), "桩应答平台下发二维码")
+	case ykc.CmdQrSend:
+		p.handleQrSend(f)
+	case ykc.CmdQrSend2:
+		p.handleQrSend2(f)
 	case ykc.CmdRemoteParallel:
 		// 并充启机暂不支持，回失败应答 0xA3
 		p.handleRemoteParallel(f)
 	default:
 		p.log.Warnf("桩 %s 收到未处理下行帧 0x%02X", p.cfg.PileNo, f.Cmd)
+	}
+}
+
+// handleQrPrefix 处理 0xF0 二维码前缀下发：解析前缀并保存，按协议回 0xF1 应答。
+func (p *Pile) handleQrPrefix(f ykc.Frame) {
+	prefix, format := ykc.ParseQrPrefix(f.Body)
+	if prefix == "" {
+		p.log.Warnf("桩 %s 二维码前缀为空，忽略", p.cfg.PileNo)
+		_ = p.send(ykc.CmdQrPrefixAck, append(ykc.BcdEncode(p.cfg.PileNo, 7), 0x01), "二维码前缀应答")
+		return
+	}
+	p.mu.Lock()
+	p.qrPrefix = prefix
+	p.mu.Unlock()
+	_ = p.send(ykc.CmdQrPrefixAck, append(ykc.BcdEncode(p.cfg.PileNo, 7), 0x00), "二维码前缀应答")
+	p.log.Infof("桩 %s 收到二维码前缀（格式 %d）：%s", p.cfg.PileNo, format, prefix)
+	p.notify()
+}
+
+// handleQrSend 处理 0x9C 平台下发二维码（V1.6 补充，带枪号），保存该枪二维码并回 0x9B 应答。
+func (p *Pile) handleQrSend(f ykc.Frame) {
+	gunNo, url := ykc.ParseQrSend(f.Body)
+	if url == "" {
+		_ = p.send(ykc.CmdQrSendAck, ykc.BuildQrSendAck(p.cfg.PileNo, gunNo, 0x00), "桩应答平台下发二维码")
+		p.log.Warnf("桩 %s 平台下发二维码 枪%d 内容为空，忽略", p.cfg.PileNo, gunNo)
+		return
+	}
+	p.setGunQrCode(gunNo, url)
+	_ = p.send(ykc.CmdQrSendAck, ykc.BuildQrSendAck(p.cfg.PileNo, gunNo, 0x01), "桩应答平台下发二维码")
+	p.log.Infof("桩 %s 收到平台下发二维码 枪%d：%s", p.cfg.PileNo, gunNo, url)
+	p.notify()
+}
+
+// handleQrSend2 处理 0x9E 平台下发二维码（V1.6 补充，带桩编号+枪号），保存该枪二维码并回 0x9B 应答。
+func (p *Pile) handleQrSend2(f ykc.Frame) {
+	pileNo, gunNo, url := ykc.ParseQrSend2(f.Body)
+	if url == "" {
+		_ = p.send(ykc.CmdQrSendAck, ykc.BuildQrSendAck(p.cfg.PileNo, gunNo, 0x00), "桩应答平台下发二维码")
+		p.log.Warnf("桩 %s 平台下发二维码(带桩编号 %s) 枪%d 内容为空，忽略", p.cfg.PileNo, pileNo, gunNo)
+		return
+	}
+	p.setGunQrCode(gunNo, url)
+	_ = p.send(ykc.CmdQrSendAck, ykc.BuildQrSendAck(p.cfg.PileNo, gunNo, 0x01), "桩应答平台下发二维码")
+	p.log.Infof("桩 %s 收到平台下发二维码(带桩编号 %s) 枪%d：%s", p.cfg.PileNo, pileNo, gunNo, url)
+	p.notify()
+}
+
+// setGunQrCode 保存指定枪的二维码内容（0x9C/0x9E 按枪下发）
+func (p *Pile) setGunQrCode(gunNo byte, url string) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	for _, g := range p.guns {
+		if g.no == gunNo {
+			g.qrCode = url
+			return
+		}
+	}
+	p.log.Warnf("桩 %s 平台下发二维码枪号非法: %d", p.cfg.PileNo, gunNo)
+}
+
+// clearQrLocked 清空二维码前缀与各枪二维码（断线后不保存，调用方需持有 p.mu）
+func (p *Pile) clearQrLocked() {
+	p.qrPrefix = ""
+	for _, g := range p.guns {
+		g.qrCode = ""
 	}
 }
 
@@ -1314,6 +1380,7 @@ func (p *Pile) Snapshot() PileView {
 		LastError:   p.lastError,
 		SentFrames:  p.sentFrames,
 		RecvFrames:  p.recvFrames,
+		QrPrefix:    p.qrPrefix,
 		Guns:        make([]GunView, 0, len(p.guns)),
 	}
 	if p.connectedAt != nil {
@@ -1321,9 +1388,15 @@ func (p *Pile) Snapshot() PileView {
 	}
 	if p.billing != nil {
 		v.Billing = p.billing.Describe()
+		v.BillingModel = BuildBillingView(p.billing, time.Now())
 	}
 	for _, g := range p.guns {
-		v.Guns = append(v.Guns, g.view())
+		gv := g.view()
+		if gv.QrCode == "" && p.qrPrefix != "" {
+			// 前缀下发未指定单枪时，按「前缀 + 桩编号 + 2 位枪编号」补枪号（桩编号已包含在前缀内）
+			gv.QrCode = p.qrPrefix + fmt.Sprintf("%02d", g.no)
+		}
+		v.Guns = append(v.Guns, gv)
 	}
 	return v
 }
@@ -1336,6 +1409,7 @@ func (g *gun) view() GunView {
 		Plugged:  g.plugged,
 		MaxVolts: g.maxVoltage,
 		MaxAmps:  g.maxCurrent,
+		QrCode:   g.qrCode,
 	}
 	switch g.status {
 	case GunFault:

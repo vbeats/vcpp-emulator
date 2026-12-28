@@ -1084,6 +1084,60 @@ func ParseReadRealTime(body []byte) (pileNo string, gunNo byte) {
 	return BcdDecode(body[:7]), body[7]
 }
 
+// ParseQrPrefix 解析 0xF0 二维码前缀下发。
+// 消息体：桩编码(7B BCD) + 二维码格式(1B) + 前缀长度(1B) + 二维码前缀(ASCII 可变)。
+// 二维码格式：0x00 前缀+桩编号；0x01 前缀+桩编号+枪编号。
+// 返回前缀字符串与格式，长度越界时按实际可读字节截断。
+func ParseQrPrefix(body []byte) (prefix string, format byte) {
+	if len(body) < 9 {
+		return
+	}
+	format = body[7]
+	n := int(body[8])
+	if n < 0 || n > len(body)-9 {
+		n = len(body) - 9
+	}
+	if n > 0 {
+		prefix = string(body[9 : 9+n])
+	}
+	return
+}
+
+// ParseQrSend 解析 0x9C 平台下发二维码（V1.6 补充）。
+// 消息体：枪号(1B) + 二维码 URL 长度(2B 小端) + 二维码 URL(ASCII 可变)。
+func ParseQrSend(body []byte) (gunNo byte, url string) {
+	if len(body) < 3 {
+		return
+	}
+	gunNo = body[0]
+	n := int(U16LE(body[1:3]))
+	if n < 0 || n > len(body)-3 {
+		n = len(body) - 3
+	}
+	if n > 0 {
+		url = string(body[3 : 3+n])
+	}
+	return
+}
+
+// ParseQrSend2 解析 0x9E 平台下发二维码（带桩编号，V1.6 补充）。
+// 消息体：桩编号(7B BCD) + 枪号(1B) + 二维码 URL 长度(2B 小端) + 二维码 URL(ASCII 可变)。
+func ParseQrSend2(body []byte) (pileNo string, gunNo byte, url string) {
+	if len(body) < 10 {
+		return
+	}
+	pileNo = BcdDecode(body[:7])
+	gunNo = body[7]
+	n := int(U16LE(body[8:10]))
+	if n < 0 || n > len(body)-10 {
+		n = len(body) - 10
+	}
+	if n > 0 {
+		url = string(body[10 : 10+n])
+	}
+	return
+}
+
 // 小端写入辅助
 func u16(v uint16) []byte {
 	b := make([]byte, 2)

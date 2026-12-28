@@ -1,5 +1,13 @@
 // 复用 wails 绑定生成器输出的模型类型，避免与 Go 侧结构定义重复维护。
-export type { PileView, GunView, StartRequest, ChargeTarget } from '../bindings/vcpp-emulator/internal/emu/models'
+export type {
+  PileView,
+  GunView,
+  StartRequest,
+  ChargeTarget,
+  BillingView,
+  BillingSectionView,
+  BillingSlotView,
+} from '../bindings/vcpp-emulator/internal/emu/models'
 export type {
   AppConfig,
   ServerConfig,

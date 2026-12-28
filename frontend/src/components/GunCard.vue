@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, ref, watch } from 'vue'
+import QRCode from 'qrcode'
 import type { GunView } from '../types'
 
 const props = defineProps<{ gun: GunView; offline?: boolean }>()
@@ -47,6 +48,24 @@ const targetValue = computed(() => {
 })
 
 const num = (v: number, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '0.' + '0'.repeat(d))
+
+// 二维码：按枪号渲染，内容为前缀 + 2 位枪号（由后端拼接）。生成 PNG 数据 URL 供 <img> 展示。
+const qrUrl = ref('')
+watch(
+  () => props.gun.qrCode,
+  async (code) => {
+    if (!code) {
+      qrUrl.value = ''
+      return
+    }
+    try {
+      qrUrl.value = await QRCode.toDataURL(code, { width: 220, margin: 1, errorCorrectionLevel: 'M' })
+    } catch {
+      qrUrl.value = ''
+    }
+  },
+  { immediate: true },
+)
 </script>
 
 <template>
@@ -107,6 +126,17 @@ const num = (v: number, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '0.' + '0
           <span v-else>电池 SOC</span>
           <span v-if="targetValue">目标{{ TARGET_TEXT[gun.target?.mode ?? ''] ?? '' }} {{ targetValue }}</span>
         </div>
+      </div>
+    </div>
+
+    <!-- 充电二维码（平台下发前缀后按枪号展示） -->
+    <div v-if="qrUrl" class="flex items-center gap-3 rounded-lg border border-accent/25 bg-ink-850 p-2">
+      <div class="shrink-0 rounded-md bg-white p-1 ring-1 ring-line">
+        <img :src="qrUrl" class="block h-[92px] w-[92px]" alt="充电二维码" />
+      </div>
+      <div class="min-w-0 flex-1">
+        <div class="mb-1 text-[11px] font-medium text-mute">充电二维码 · 枪 {{ gun.no }}</div>
+        <div class="break-all text-[11px] leading-snug text-fg-soft" :title="gun.qrCode">{{ gun.qrCode }}</div>
       </div>
     </div>
 
