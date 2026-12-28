@@ -52,9 +52,9 @@ const save = () => {
 </script>
 
 <template>
-  <header class="panel flex items-center gap-3 px-3.5 py-2.5 mb-3 shrink-0">
-    <div class="flex items-center gap-2">
-      <div class="w-7 h-7 rounded-lg bg-gradient-to-br from-accent to-accent-2 grid place-items-center text-white font-bold text-[14px]">
+  <header class="panel flex items-center gap-3 px-4 py-2.5 shrink-0">
+    <div class="flex items-center gap-2.5">
+      <div class="w-8 h-8 rounded-xl bg-gradient-to-br from-accent to-accent-2 grid place-items-center text-white font-bold text-[15px] shadow-sm">
         {{ props.module === 'charge' ? '充' : '油' }}
       </div>
       <div class="leading-tight">
@@ -67,25 +67,25 @@ const save = () => {
       </div>
     </div>
 
-    <div class="w-px h-7 bg-line mx-1" />
+    <div class="w-px h-7 bg-line mx-0.5" />
 
     <!-- 充电桩：服务端连接 -->
     <div v-if="props.module === 'charge'" class="flex items-center gap-2 text-[12px]">
       <label class="text-mute">服务端</label>
       <input
         v-model="host"
-        class="w-32 px-2 py-1 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 font-mono"
+        class="field w-32 px-2.5 py-1 font-mono"
         placeholder="IP / 域名"
       />
       <span class="text-mute">:</span>
       <input
         v-model.number="port"
         type="number"
-        class="w-20 px-2 py-1 rounded-md bg-white border border-line outline-none focus:border-accent-2/60 font-mono"
+        class="field w-20 px-2.5 py-1 font-mono"
       />
       <select
         v-model="version"
-        class="px-2 py-1 rounded-md bg-white border border-line outline-none focus:border-accent-2/60"
+        class="field px-2.5 py-1"
         @change="onVersionChange"
       >
         <option v-for="v in versions" :key="v.code" :value="v.code">{{ v.desc }} · {{ v.port }}</option>

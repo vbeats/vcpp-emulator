@@ -56,25 +56,25 @@ watch(
 
 <template>
   <section class="panel flex flex-col h-full min-h-0">
-    <header class="flex items-center gap-2 px-3 py-2 border-b border-line">
-      <span class="text-[14px] font-semibold">通信日志</span>
-      <span class="text-[12px] text-mute">{{ filtered.length }} / {{ props.logs.length }}</span>
+    <header class="flex items-center gap-2 px-3 py-1.5 border-b border-line">
+      <span class="text-[13px] font-semibold">通信日志</span>
+      <span class="px-1.5 py-0.5 rounded-md bg-ink-850 text-[11px] text-mute">{{ filtered.length }} / {{ props.logs.length }}</span>
       <div class="flex-1" />
       <input
         v-model="keyword"
         placeholder="过滤关键字"
-        class="w-32 px-2 py-1 rounded-md bg-white border border-line text-[13px] outline-none focus:border-accent-2/60"
+        class="field w-40 px-2.5 py-0.5 text-[12px]"
       />
-      <label class="flex items-center gap-1 text-[13px] text-mute cursor-pointer select-none">
+      <label class="flex items-center gap-1 text-[12px] text-mute cursor-pointer select-none">
         <input v-model="autoScroll" type="checkbox" class="accent-accent" />
         滚动
       </label>
       <button
-        class="px-1.5 py-0.5 rounded-md border border-line text-[13px] text-mute hover:text-fg transition"
+        class="w-6 h-6 rounded-md border border-line text-[13px] text-mute hover:text-fg hover:bg-ink-850 transition"
         title="收起日志面板，为主界面腾出更多空间"
         @click="emit('collapse')"
       >
-        ›
+        ⌄
       </button>
     </header>
 

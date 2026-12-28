@@ -49,8 +49,24 @@ const versions = ref<VersionOption[]>([])
 const logDir = ref('')
 const selectedId = ref('')
 const gasSelectedId = ref('')
-// 日志面板折叠：收起后主界面获得更多横向空间，适配较窄窗口
+// 底部日志停靠区：可折叠与拖动调整高度
 const logCollapsed = ref(false)
+const logHeight = ref(210)
+const startLogResize = (e: MouseEvent) => {
+  const startY = e.clientY
+  const startHeight = logHeight.value
+  const onMove = (ev: MouseEvent) => {
+    logHeight.value = Math.min(480, Math.max(120, startHeight + startY - ev.clientY))
+  }
+  const onUp = () => {
+    window.removeEventListener('mousemove', onMove)
+    window.removeEventListener('mouseup', onUp)
+    document.body.style.cursor = ''
+  }
+  document.body.style.cursor = 'row-resize'
+  window.addEventListener('mousemove', onMove)
+  window.addEventListener('mouseup', onUp)
+}
 
 // 弹窗状态
 const pileForm = ref<{ open: boolean; editing: PileConfig | null }>({ open: false, editing: null })
@@ -454,88 +470,102 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <div class="h-full flex flex-col p-3 gap-3">
-    <TopBar
-      :config="config"
-      :versions="versions"
-      :online="module === 'charge' ? onlineCount : fuellingNozzles"
-      :total="module === 'charge' ? piles.length : dispensers.length"
-      :module="module"
-      :push-target="pushTarget"
-      @save="saveServer"
-      @start-all="startAll"
-      @stop-all="stopAll"
-      @open-gas-config="gasConfigForm = { open: true }"
-    />
+  <div class="h-full flex gap-2.5 p-2.5">
+    <ModuleRail :active="module" @change="module = $event" />
 
-    <div class="flex-1 min-h-0 flex gap-3">
-      <ModuleRail :active="module" @change="module = $event" />
+    <div class="flex-1 min-w-0 flex flex-col gap-2.5">
+      <TopBar
+        :config="config"
+        :versions="versions"
+        :online="module === 'charge' ? onlineCount : fuellingNozzles"
+        :total="module === 'charge' ? piles.length : dispensers.length"
+        :module="module"
+        :push-target="pushTarget"
+        @save="saveServer"
+        @start-all="startAll"
+        @stop-all="stopAll"
+        @open-gas-config="gasConfigForm = { open: true }"
+      />
 
-      <template v-if="module === 'charge'">
-        <Sidebar
-          :piles="piles"
-          :selected-id="selectedId"
-          @select="selectedId = $event"
-          @add="pileForm = { open: true, editing: null }"
-          @edit="editPile"
-          @remove="removePile"
-          @toggle="togglePile"
-          @billing="billingForm = { open: true, pileId: $event.id }"
-        />
-
-        <div class="flex-1 min-w-0">
-          <PileDetail
-            :pile="selected"
+      <div class="flex-1 min-h-0 flex gap-2.5">
+        <template v-if="module === 'charge'">
+          <Sidebar
+            :piles="piles"
+            :selected-id="selectedId"
+            @select="selectedId = $event"
+            @add="pileForm = { open: true, editing: null }"
             @edit="editPile"
+            @remove="removePile"
             @toggle="togglePile"
-            @start="chargeForm = { open: true, gunNo: $event }"
-            @stop="stopCharge"
-            @plug="setPlug"
-            @fault="setFault"
             @billing="billingForm = { open: true, pileId: $event.id }"
           />
-        </div>
-      </template>
 
-      <template v-else>
-        <GasSidebar
-          :dispensers="dispensers"
-          :selected-id="gasSelectedId"
-          @select="gasSelectedId = $event"
-          @add="dispenserForm = { open: true, editing: null }"
-          @edit="editDispenser"
-          @remove="removeDispenser"
-          @config="gasConfigForm = { open: true }"
-          @generate="generateDispensers"
-        />
+          <div class="flex-1 min-w-0">
+            <PileDetail
+              :pile="selected"
+              @edit="editPile"
+              @toggle="togglePile"
+              @start="chargeForm = { open: true, gunNo: $event }"
+              @stop="stopCharge"
+              @plug="setPlug"
+              @fault="setFault"
+              @billing="billingForm = { open: true, pileId: $event.id }"
+            />
+          </div>
+        </template>
 
-        <div class="flex-1 min-w-0">
-          <GasStationView
-            :dispenser="selectedDispenser"
-            :fuels="fuels"
-            :orders="orders"
-            :pushes="pushes"
-            :push-target="pushTarget"
+        <template v-else>
+          <GasSidebar
+            :dispensers="dispensers"
+            :selected-id="gasSelectedId"
+            @select="gasSelectedId = $event"
+            @add="dispenserForm = { open: true, editing: null }"
             @edit="editDispenser"
-            @start="fuelForm = { open: true, nozzleNo: $event }"
-            @stop="stopFuel"
-            @lift="liftNozzle"
-            @fuel="changeFuel"
+            @remove="removeDispenser"
+            @config="gasConfigForm = { open: true }"
+            @generate="generateDispensers"
           />
+
+          <div class="flex-1 min-w-0">
+            <GasStationView
+              :dispenser="selectedDispenser"
+              :fuels="fuels"
+              :orders="orders"
+              :pushes="pushes"
+              :push-target="pushTarget"
+              @edit="editDispenser"
+              @start="fuelForm = { open: true, nozzleNo: $event }"
+              @stop="stopFuel"
+              @lift="liftNozzle"
+              @fuel="changeFuel"
+            />
+          </div>
+        </template>
+      </div>
+
+      <!-- 底部日志停靠区 -->
+      <template v-if="!logCollapsed">
+        <div
+          class="h-3 -mb-1.5 z-10 flex items-center justify-center cursor-row-resize group select-none"
+          title="拖动调整日志面板高度"
+          @mousedown.prevent="startLogResize"
+        >
+          <div class="w-10 h-1 rounded-full bg-ink-600/70 group-hover:bg-accent-2/60 transition" />
+        </div>
+        <div class="shrink-0 min-w-0" :style="{ height: logHeight + 'px' }">
+          <LogPanel :logs="logs" :log-dir="logDir" @collapse="logCollapsed = true" />
         </div>
       </template>
-
-      <button
-        v-if="logCollapsed"
-        class="panel flex w-9 shrink-0 flex-col items-center justify-center gap-2 cursor-pointer text-mute hover:text-accent-2 transition"
-        title="展开日志面板"
-        @click="logCollapsed = false"
-      >
-        <span class="text-[13px] font-semibold tracking-widest" style="writing-mode: vertical-rl">通信日志</span>
-        <span class="text-[14px] leading-none">‹</span>
-      </button>
-      <div v-else class="w-[480px] shrink-0 min-w-0">
-        <LogPanel :logs="logs" :log-dir="logDir" @collapse="logCollapsed = true" />
+      <div v-else class="shrink-0">
+        <button
+          class="panel flex items-center gap-2 px-3 py-1.5 text-[12px] text-mute hover:text-accent-2 transition"
+          title="展开日志面板"
+          @click="logCollapsed = false"
+        >
+          <span>⌃</span>
+          <span>通信日志</span>
+          <span class="text-[11px] opacity-70">{{ logs.length }}</span>
+        </button>
       </div>
     </div>
 

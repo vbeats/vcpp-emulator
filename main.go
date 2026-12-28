@@ -47,11 +47,11 @@ func main() {
 
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "设备模拟器 · vcpp-emulator",
-		Width:            1600,
-		Height:           940,
+		Width:            1680,
+		Height:           1020,
 		MinWidth:         1200,
-		MinHeight:        720,
-		BackgroundColour: application.NewRGB(238, 242, 248),
+		MinHeight:        760,
+		BackgroundColour: application.NewRGB(241, 245, 250),
 		URL:              "/",
 		Mac: application.MacWindow{
 			InvisibleTitleBarHeight: 50,
