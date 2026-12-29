@@ -69,23 +69,23 @@ watch(
 </script>
 
 <template>
-  <div class="panel p-3.5 flex flex-col gap-3 transition-colors" :class="busy ? 'glow' : ''">
+  <div class="panel p-6 flex flex-col justify-between gap-7 min-h-[420px] transition-colors" :class="busy ? 'glow' : ''">
     <!-- 枪头信息 -->
-    <div class="flex items-center justify-between gap-2">
+    <div class="flex items-center justify-between gap-3">
       <div class="flex items-center gap-2 min-w-0">
-        <span class="text-[14px] font-semibold tracking-wide">枪 {{ gun.no }}</span>
-        <span class="px-2 py-0.5 rounded-full border text-[12px] leading-tight" :class="st.cls">{{ st.text }}</span>
+        <span class="text-[15px] font-semibold tracking-wide">枪 {{ gun.no }}</span>
+        <span class="px-2.5 py-0.5 rounded-full border text-[12px] leading-tight" :class="st.cls">{{ st.text }}</span>
       </div>
-      <div class="flex items-center gap-1.5 shrink-0">
+      <div class="flex items-center gap-2 shrink-0">
         <button
-          class="px-2 py-1 rounded-md border border-line text-[12px] text-mute hover:text-fg hover:border-accent-2/60 transition"
+          class="px-2.5 py-2 rounded-md border border-line text-[12px] text-mute hover:text-fg hover:border-accent-2/60 transition"
           :title="gun.plugged ? '拔枪' : '插枪'"
           @click="emit('plug', gun.no, !gun.plugged)"
         >
           {{ gun.plugged ? '拔枪' : '插枪' }}
         </button>
         <button
-          class="px-2 py-1 rounded-md border text-[12px] transition"
+          class="px-2.5 py-2 rounded-md border text-[12px] transition"
           :class="gun.status === 'fault' ? 'border-rose-400/40 text-rose-600 hover:bg-rose-400/10' : 'border-line text-mute hover:text-fg'"
           :title="gun.status === 'fault' ? '清除故障' : '置故障'"
           @click="emit('fault', gun.no, gun.status !== 'fault')"
@@ -94,14 +94,14 @@ watch(
         </button>
         <button
           v-if="busy"
-          class="px-2.5 py-1 rounded-md border border-rose-400/40 text-[12px] text-rose-600 hover:bg-rose-400/10 transition"
+          class="px-3 py-2 rounded-md border border-rose-400/40 text-[12px] text-rose-600 hover:bg-rose-400/10 transition"
           @click="emit('stop', gun.no)"
         >
           停止
         </button>
         <button
           v-else
-          class="px-2.5 py-1 rounded-md border border-accent/40 text-[12px] text-accent hover:bg-accent/10 transition disabled:opacity-40"
+          class="px-3 py-2 rounded-md border border-accent/40 text-[12px] text-accent hover:bg-accent/10 transition disabled:opacity-40"
           :disabled="offline || gun.status === 'fault'"
           @click="emit('start', gun.no)"
         >
@@ -111,17 +111,17 @@ watch(
     </div>
 
     <!-- SOC -->
-    <div class="flex items-end gap-3">
-      <div class="font-mono text-[26px] leading-none text-fg">{{ gun.soc }}<span class="text-[14px] text-mute ml-0.5">%</span></div>
+    <div class="flex items-end gap-4">
+      <div class="font-mono text-[34px] leading-none text-fg">{{ gun.soc }}<span class="text-[15px] text-mute ml-0.5">%</span></div>
       <div class="flex-1 pb-1">
-        <div class="h-1.5 rounded-full bg-ink-700 overflow-hidden">
+        <div class="h-2.5 rounded-full bg-ink-700 overflow-hidden">
           <div
             class="h-full rounded-full transition-[width] duration-500"
             :class="busy ? 'bg-accent' : 'bg-accent-2'"
             :style="{ width: (busy ? progress : gun.soc) + '%' }"
           />
         </div>
-        <div class="mt-1 flex justify-between text-[11px] text-mute">
+        <div class="mt-3 flex justify-between text-[12px] text-mute">
           <span v-if="busy">目标进度 {{ progress }}%</span>
           <span v-else>电池 SOC</span>
           <span v-if="targetValue">目标{{ TARGET_TEXT[gun.target?.mode ?? ''] ?? '' }} {{ targetValue }}</span>
@@ -130,46 +130,46 @@ watch(
     </div>
 
     <!-- 充电二维码（平台下发前缀后按枪号展示） -->
-    <div v-if="qrUrl" class="flex items-center gap-3 rounded-lg border border-accent/25 bg-ink-850 p-2">
-      <div class="shrink-0 rounded-md bg-white p-1 ring-1 ring-line">
-        <img :src="qrUrl" class="block h-[92px] w-[92px]" alt="充电二维码" />
+    <div v-if="qrUrl" class="flex items-center gap-4 rounded-xl border border-accent/25 bg-ink-850 p-4">
+      <div class="shrink-0 rounded-md bg-white p-1.5 ring-1 ring-line">
+        <img :src="qrUrl" class="block h-[120px] w-[120px]" alt="充电二维码" />
       </div>
       <div class="min-w-0 flex-1">
-        <div class="mb-1 text-[11px] font-medium text-mute">充电二维码 · 枪 {{ gun.no }}</div>
-        <div class="break-all text-[11px] leading-snug text-fg-soft" :title="gun.qrCode">{{ gun.qrCode }}</div>
+        <div class="mb-1.5 text-[12px] font-medium text-mute">充电二维码 · 枪 {{ gun.no }}</div>
+        <div class="break-all text-[12px] leading-snug text-fg-soft" :title="gun.qrCode">{{ gun.qrCode }}</div>
       </div>
     </div>
 
     <!-- 实时参数 -->
-    <div class="grid grid-cols-3 gap-1.5">
-      <div class="rounded-lg bg-ink-850 border border-line/60 px-2 py-1.5">
-        <div class="text-[11px] text-mute">电压</div>
-        <div class="font-mono text-[14px]">{{ num(gun.voltage) }}<span class="text-[11px] text-mute ml-0.5">V</span></div>
+    <div class="grid grid-cols-3 gap-3.5">
+      <div class="rounded-lg bg-ink-850 border border-line/60 px-3.5 py-4 space-y-1.5">
+        <div class="text-[12px] text-mute">电压</div>
+        <div class="font-mono text-[16px]">{{ num(gun.voltage) }}<span class="text-[11px] text-mute ml-0.5">V</span></div>
       </div>
-      <div class="rounded-lg bg-ink-850 border border-line/60 px-2 py-1.5">
-        <div class="text-[11px] text-mute">电流</div>
-        <div class="font-mono text-[14px]">{{ num(gun.current) }}<span class="text-[11px] text-mute ml-0.5">A</span></div>
+      <div class="rounded-lg bg-ink-850 border border-line/60 px-3.5 py-4 space-y-1.5">
+        <div class="text-[12px] text-mute">电流</div>
+        <div class="font-mono text-[16px]">{{ num(gun.current) }}<span class="text-[11px] text-mute ml-0.5">A</span></div>
       </div>
-      <div class="rounded-lg bg-ink-850 border border-line/60 px-2 py-1.5">
-        <div class="text-[11px] text-mute">功率</div>
-        <div class="font-mono text-[14px]">{{ num(gun.power) }}<span class="text-[11px] text-mute ml-0.5">kW</span></div>
+      <div class="rounded-lg bg-ink-850 border border-line/60 px-3.5 py-4 space-y-1.5">
+        <div class="text-[12px] text-mute">功率</div>
+        <div class="font-mono text-[16px]">{{ num(gun.power) }}<span class="text-[11px] text-mute ml-0.5">kW</span></div>
       </div>
-      <div class="rounded-lg bg-ink-850 border border-line/60 px-2 py-1.5">
-        <div class="text-[11px] text-mute">已充电量</div>
-        <div class="font-mono text-[14px]">{{ num(gun.energy, 3) }}<span class="text-[11px] text-mute ml-0.5">kWh</span></div>
+      <div class="rounded-lg bg-ink-850 border border-line/60 px-3.5 py-4 space-y-1.5">
+        <div class="text-[12px] text-mute">已充电量</div>
+        <div class="font-mono text-[16px]">{{ num(gun.energy, 3) }}<span class="text-[11px] text-mute ml-0.5">kWh</span></div>
       </div>
-      <div class="rounded-lg bg-ink-850 border border-line/60 px-2 py-1.5">
-        <div class="text-[11px] text-mute">金额</div>
-        <div class="font-mono text-[14px]">{{ num(gun.amount, 2) }}<span class="text-[11px] text-mute ml-0.5">元</span></div>
+      <div class="rounded-lg bg-ink-850 border border-line/60 px-3.5 py-4 space-y-1.5">
+        <div class="text-[12px] text-mute">金额</div>
+        <div class="font-mono text-[16px]">{{ num(gun.amount, 2) }}<span class="text-[11px] text-mute ml-0.5">元</span></div>
       </div>
-      <div class="rounded-lg bg-ink-850 border border-line/60 px-2 py-1.5">
-        <div class="text-[11px] text-mute">时长 / 剩余</div>
-        <div class="font-mono text-[14px]">{{ gun.minutes }}<span class="text-[11px] text-mute mx-0.5">/</span>{{ gun.remainMinutes }}<span class="text-[11px] text-mute ml-0.5">min</span></div>
+      <div class="rounded-lg bg-ink-850 border border-line/60 px-3.5 py-4 space-y-1.5">
+        <div class="text-[12px] text-mute">时长 / 剩余</div>
+        <div class="font-mono text-[16px]">{{ gun.minutes }}<span class="text-[11px] text-mute mx-0.5">/</span>{{ gun.remainMinutes }}<span class="text-[11px] text-mute ml-0.5">min</span></div>
       </div>
     </div>
 
     <!-- 结算与环境量 -->
-    <div v-if="busy || gun.stopReason" class="space-y-1.5">
+    <div v-if="busy || gun.stopReason" class="space-y-3 text-[12px]">
       <div class="flex items-center justify-between text-[12px]">
         <span class="text-mute">枪温 / 电池温</span>
         <span class="font-mono">{{ gun.gunTemp }}℃ / {{ gun.batteryTemp }}℃</span>

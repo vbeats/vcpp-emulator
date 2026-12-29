@@ -9,6 +9,9 @@ import Sidebar from './components/Sidebar.vue'
 import PileDetail from './components/PileDetail.vue'
 import GasSidebar from './components/GasSidebar.vue'
 import GasStationView from './components/GasStationView.vue'
+import SideDrawer from './components/SideDrawer.vue'
+import PileDrawerContent from './components/PileDrawerContent.vue'
+import GasDrawerContent from './components/GasDrawerContent.vue'
 import LogPanel from './components/LogPanel.vue'
 import PileDialog from './components/PileDialog.vue'
 import StartChargeDialog from './components/StartChargeDialog.vue'
@@ -32,10 +35,33 @@ import type {
   StartChargeForm,
   StartFuelRequest,
   VersionOption,
+  DrawerItem,
 } from './types'
 
 // 当前模块：充电桩 / 加油站，两套界面独立并行
 const module = ref<ModuleKey>('charge')
+// 右侧抽屉：默认收起，点击侧边菜单按钮扇出
+const drawer = ref('')
+const drawerItems = computed<DrawerItem[]>(() =>
+  module.value === 'charge'
+    ? [
+        { key: 'device', label: '设备参数', icon: 'info' },
+        { key: 'runtime', label: '运行信息', icon: 'activity' },
+      ]
+    : [
+        { key: 'device', label: '油机信息', icon: 'info' },
+        { key: 'orders', label: '加油订单', icon: 'order', badge: orders.value.length },
+        { key: 'pushes', label: '推送记录', icon: 'push', badge: pushes.value.length },
+      ],
+)
+const drawerTitle = computed(() => {
+  const item = drawerItems.value.find((it) => it.key === drawer.value)
+  return item?.label ?? ''
+})
+const changeModule = (key: ModuleKey) => {
+  module.value = key
+  drawer.value = ''
+}
 
 const config = ref<AppConfig | null>(null)
 const piles = ref<PileView[]>([])
@@ -471,7 +497,7 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="h-full flex gap-2.5 p-2.5">
-    <ModuleRail :active="module" @change="module = $event" />
+    <ModuleRail :active="module" @change="changeModule" />
 
     <div class="flex-1 min-w-0 flex flex-col gap-2.5">
       <TopBar
@@ -512,6 +538,19 @@ onBeforeUnmount(() => {
               @billing="billingForm = { open: true, pileId: $event.id }"
             />
           </div>
+
+          <SideDrawer
+            :items="drawerItems"
+            :active="drawer"
+            :title="drawerTitle"
+            @update:active="drawer = $event"
+          >
+            <PileDrawerContent
+              :active="drawer"
+              :pile="selected"
+              @billing="billingForm = { open: true, pileId: $event.id }"
+            />
+          </SideDrawer>
         </template>
 
         <template v-else>
@@ -530,8 +569,6 @@ onBeforeUnmount(() => {
             <GasStationView
               :dispenser="selectedDispenser"
               :fuels="fuels"
-              :orders="orders"
-              :pushes="pushes"
               @edit="editDispenser"
               @start="fuelForm = { open: true, nozzleNo: $event }"
               @stop="stopFuel"
@@ -539,6 +576,20 @@ onBeforeUnmount(() => {
               @fuel="changeFuel"
             />
           </div>
+
+          <SideDrawer
+            :items="drawerItems"
+            :active="drawer"
+            :title="drawerTitle"
+            @update:active="drawer = $event"
+          >
+            <GasDrawerContent
+              :active="drawer"
+              :dispenser="selectedDispenser"
+              :orders="orders"
+              :pushes="pushes"
+            />
+          </SideDrawer>
         </template>
       </div>
 
