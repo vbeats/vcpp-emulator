@@ -64,8 +64,8 @@ const STATUS: Record<string, string> = {
 
     <div v-if="!pile" class="flex-1 grid place-items-center text-[13px] text-mute">选择左侧充电桩查看实时数据</div>
 
-    <div v-else class="flex-1 min-h-0 overflow-y-auto px-3 py-4">
-      <div class="w-full min-h-full flex flex-col justify-center gap-6">
+    <div v-else class="flex-1 min-h-0 overflow-y-auto px-3 pt-3 pb-4">
+      <div class="w-full flex flex-col gap-6">
         <div v-if="pile.lastError" class="rounded-lg border border-rose-400/40 bg-rose-400/10 px-3.5 py-2.5 text-[12px] text-rose-600">
           {{ pile.lastError }}
         </div>

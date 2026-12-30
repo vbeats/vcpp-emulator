@@ -43,8 +43,8 @@ const st = computed(() => STATUS[props.dispenser?.status ?? ''] ?? 'text-mute bo
       选择左侧加油机查看实时数据
     </div>
 
-    <div v-else class="flex-1 min-h-0 overflow-y-auto px-3 py-4">
-      <div class="w-full min-h-full flex flex-col justify-center">
+    <div v-else class="flex-1 min-h-0 overflow-y-auto px-3 pt-3 pb-4">
+      <div class="w-full flex flex-col">
         <div class="grid gap-6 grid-cols-[repeat(auto-fit,minmax(380px,1fr))]">
           <NozzleCard
             v-for="n in dispenser.nozzles ?? []"

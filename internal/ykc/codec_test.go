@@ -331,3 +331,98 @@ func TestParseQrSend(t *testing.T) {
 		t.Fatalf("0x9E 短报文应返回零值，实际 桩号 %q 枪号 %d URL %q", pn, g, u)
 	}
 }
+
+func TestParseBillingModel(t *testing.T) {
+	// 日志中的真实下行 0x0A 计费模型应答帧：4 段尖峰平谷（默认 / 自定义电价），
+	// 以及 V1.x 帧头下携带 V2.1 可变费率数量(3 段)的应答帧。
+	cases := []struct {
+		name     string
+		hex      string
+		sections []float64
+		rate0    byte
+		rate47   byte
+	}{
+		{
+			name:     "默认尖峰平谷4段",
+			hex:      "685E0400000A202605010000010100C0D40100409C0000A0860100409C000080380100409C000050C30000409C0000000303030303030303030303030303020201010101010101020202020201010101010101010101000000000101010103030E6B",
+			sections: []float64{1.6, 1.4, 1.2, 0.9},
+			rate0:    3,
+			rate47:   3,
+		},
+		{
+			name:     "自定义尖峰平谷4段",
+			hex:      "685E0005000A370000052700070100E2AD0100504600004C7601005046000074F4000050460000B0720000504600000002020202020202020202020202020202020202020303030303030303030302020101000000000101010102020202020226BC",
+			sections: []float64{1.2805, 1.1382, 0.8058, 0.4736},
+			rate0:    2,
+			rate47:   2,
+		},
+		{
+			name:     "V1.x帧头可变费率3段",
+			hex:      "68570000000A37000100010001010003A00F000058920100A00F000058920100A00F000040960100000101010101010101010101010101010101010101010101010101010101010101010101010101010101010202020303034C92",
+			sections: []float64{1.07, 1.07, 1.08},
+			rate0:    1,
+			rate47:   3,
+		},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			raw := decodeHex(t, tc.hex)
+			f, n, err := (&specV15).Decode(raw)
+			if err != nil {
+				t.Fatalf("拆帧失败: %v", err)
+			}
+			if n != len(raw) {
+				t.Fatalf("消耗字节数不符: %d", n)
+			}
+			m := (&specV15).ParseBillingModel(f.Body)
+			if m.ModelNo != 0x0100 {
+				t.Fatalf("模型编号应为 0x0100，实际 0x%04X", m.ModelNo)
+			}
+			if len(m.Sections) != len(tc.sections) {
+				t.Fatalf("费率段数应为 %d，实际 %d", len(tc.sections), len(m.Sections))
+			}
+			for i, want := range tc.sections {
+				got := m.Sections[i].Price()
+				if diff := got - want; diff > 1e-9 || diff < -1e-9 {
+					t.Fatalf("段 %d 单价应为 %.5f，实际 %.5f", i, want, got)
+				}
+			}
+			if m.LossRatio != 0 || len(m.RateIndex) != 48 {
+				t.Fatalf("计损比例/时段索引不符: loss=%d rateIndex=%d", m.LossRatio, len(m.RateIndex))
+			}
+			if m.RateIndex[0] != tc.rate0 || m.RateIndex[47] != tc.rate47 {
+				t.Fatalf("时段索引不符: 首=%d 末=%d", m.RateIndex[0], m.RateIndex[47])
+			}
+		})
+	}
+}
+
+func TestParseBillingModelDeepValley(t *testing.T) {
+	// 0x0B / 0x85 深谷 5 段：尖峰平谷深谷，48 时段索引 0~4
+	body := append(BcdEncode("37000100010001", 7), 0x01, 0x00)
+	for _, p := range [][2]float64{{1.2, 0.4}, {1.0, 0.4}, {0.8, 0.4}, {0.5, 0.4}, {0.3, 0.4}} {
+		body = append(body, u32(ToWirePrice(p[0]))...)
+		body = append(body, u32(ToWirePrice(p[1]))...)
+	}
+	body = append(body, 0x00)
+	indexes := make([]byte, 48)
+	for i := range indexes {
+		if i < 12 {
+			indexes[i] = 4
+		} else {
+			indexes[i] = 3
+		}
+	}
+	body = append(body, indexes...)
+
+	m := (&specV15).ParseBillingModel(body)
+	if len(m.Sections) != 5 || m.RateIndex[0] != 4 || m.RateIndex[12] != 3 {
+		t.Fatalf("深谷计费模型解析不符: %+v", m)
+	}
+	if got, want := m.Describe(), "尖:1.6 峰:1.4 平:1.2 谷:0.9 深谷:0.7"; got != want {
+		t.Fatalf("描述不符: 期望 %q 实际 %q", want, got)
+	}
+	if got := m.PriceAt(time.Date(2026, 12, 30, 2, 0, 0, 0, time.Local)); got < 0.7-1e-9 || got > 0.7+1e-9 {
+		t.Fatalf("深谷时段价格应为 0.7，实际 %v", got)
+	}
+}

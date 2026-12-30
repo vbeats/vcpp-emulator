@@ -942,7 +942,15 @@ func (v *Spec) ParseBillingModel(body []byte) *BillingModel {
 
 	offset := 9
 	count := v.RateSegment
-	if v.VariableRate {
+	// V2.1 可变费率段：首字节为费率数量；服务端也可能在 V1.x 帧头下下发可变段计费模型
+	// （帧体 = 桩号7 + 模型号2 + 费率数量1 + 8N + 计损1 + 48时段），按长度精确识别以免错位解析。
+	variable := v.VariableRate
+	if !variable && len(body) >= 10 {
+		if n := int(body[offset]); n >= 1 && n <= 48 && len(body) == offset+1+8*n+1+48 {
+			variable = true
+		}
+	}
+	if variable {
 		if len(body) <= offset {
 			return m
 		}

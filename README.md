@@ -15,7 +15,7 @@
 
 | 层次 | 选型 |
 | --- | --- |
-| 桌面框架 | Wails **v3.1.0**（稳定版，非 nightly 快照） |
+| 桌面框架 | Wails **v3.2.0**（稳定版，非 nightly 快照） |
 | 前端 | Vue 3 + TypeScript + Vite + Tailwind CSS v4 |
 | 语言 | Go 1.26+ |
 | 构建目标 | **Windows 11 x64（amd64）**（不考虑低版本 Windows） |

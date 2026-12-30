@@ -20,7 +20,7 @@
 
 | 层次 | 选型 |
 | --- | --- |
-| 桌面框架 | Wails **v3.1.0**（Go 模块与 `wails3` CLI 版本必须保持一致）（应用模型：`application.New` + Service + `RegisterEvent`） |
+| 桌面框架 | Wails **v3.2.0**（Go 模块与 `wails3` CLI 版本必须保持一致）（应用模型：`application.New` + Service + `RegisterEvent`） |
 | 前端 | Vue 3 + TypeScript + Vite + Tailwind CSS v4 |
 | 语言 | Go 1.26+ |
 | 构建 | `wails3` CLI + `task`（go-task）驱动 `Taskfile.yml` |
