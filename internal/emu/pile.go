@@ -6,6 +6,7 @@ import (
 	"math"
 	"net"
 	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -84,7 +85,8 @@ type Pile struct {
 	recvFrames int64
 	billing    *ykc.BillingModel
 	connectedAt *time.Time
-	qrPrefix   string // 平台下发的二维码前缀（不含枪号），断线后清空
+	qrPrefix   string // 平台下发的二维码前缀（不含桩号/枪号），断线后清空
+	qrFormat   byte   // 0xF0 二维码格式：0x00 前缀+桩编号；0x01 前缀+桩编号+枪编号
 	guns       []*gun
 
 	// 以下字段仅由运行协程访问
@@ -1042,6 +1044,7 @@ func (p *Pile) handleQrPrefix(f ykc.Frame) {
 	}
 	p.mu.Lock()
 	p.qrPrefix = prefix
+	p.qrFormat = format
 	p.mu.Unlock()
 	_ = p.send(ykc.CmdQrPrefixAck, append(ykc.BcdEncode(p.cfg.PileNo, 7), 0x00), "二维码前缀应答")
 	p.log.Infof("桩 %s 收到二维码前缀（格式 %d）：%s", p.cfg.PileNo, format, prefix)
@@ -1092,6 +1095,7 @@ func (p *Pile) setGunQrCode(gunNo byte, url string) {
 // clearQrLocked 清空二维码前缀与各枪二维码（断线后不保存，调用方需持有 p.mu）
 func (p *Pile) clearQrLocked() {
 	p.qrPrefix = ""
+	p.qrFormat = 0
 	for _, g := range p.guns {
 		g.qrCode = ""
 	}
@@ -1393,8 +1397,15 @@ func (p *Pile) Snapshot() PileView {
 	for _, g := range p.guns {
 		gv := g.view()
 		if gv.QrCode == "" && p.qrPrefix != "" {
-			// 前缀下发未指定单枪时，按「前缀 + 桩编号 + 2 位枪编号」补枪号（桩编号已包含在前缀内）
-			gv.QrCode = p.qrPrefix + fmt.Sprintf("%02d", g.no)
+			// 0xF0 仅下发前缀，桩侧按格式补 14 位桩编号（0x00）或桩编号+2 位枪编号（0x01）
+			qr := p.qrPrefix
+			if !strings.Contains(qr, p.cfg.PileNo) {
+				qr += p.cfg.PileNo
+			}
+			if p.qrFormat == 0x01 {
+				qr += fmt.Sprintf("%02d", g.no)
+			}
+			gv.QrCode = qr
 		}
 		v.Guns = append(v.Guns, gv)
 	}
