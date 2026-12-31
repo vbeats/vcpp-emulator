@@ -47,13 +47,11 @@ const targetValue = computed(() => {
   }
 })
 
-// 状态附加信息固定占一行，避免不同状态下区块高度变化
-const extraInfo = computed(() => {
-  if (props.gun.stopReason) return `停止原因：${props.gun.stopReason}`
-  if (props.gun.waitSeconds > 0) return `等待平台确认 ${props.gun.waitSeconds}s`
-  if (props.gun.cardNo || props.gun.vin) return `${props.gun.startType || '卡号'} ${props.gun.cardNo || props.gun.vin}`
-  if (props.gun.tradeNo) return `流水号 ${props.gun.tradeNo}`
-  return ''
+// 状态附加信息：仅展示停止原因 / 等待确认等过程态，流水号、卡号、VIN 等在下方详情逐项展示
+const statusInfo = computed(() => {
+  if (props.gun.stopReason) return { text: `停止原因：${props.gun.stopReason}`, cls: 'text-amber-600' }
+  if (props.gun.waitSeconds > 0) return { text: `等待平台确认 ${props.gun.waitSeconds}s`, cls: 'text-fg-soft' }
+  return { text: '—', cls: 'text-fg-soft' }
 })
 
 const num = (v: number, d = 1) => (Number.isFinite(v) ? v.toFixed(d) : '0.' + '0'.repeat(d))
@@ -179,23 +177,33 @@ watch(
       </div>
     </div>
 
-    <!-- 结算与环境量：始终占位，固定三行 -->
-    <div class="rounded-lg border border-line/60 bg-ink-850/60 px-3.5 py-2.5 h-[86px] flex flex-col justify-between text-[12px]">
+    <!-- 会话详情与环境量：固定高度占位，充电中可查看流水号、卡号、VIN 等 -->
+    <div class="rounded-lg border border-line/60 bg-ink-850/60 px-3.5 py-2.5 min-h-[158px] flex flex-col justify-between gap-1 text-[12px]">
       <div class="flex items-center justify-between gap-2">
-        <span class="text-mute">枪温 / 电池温</span>
+        <span class="text-mute shrink-0">枪温 / 电池温</span>
         <span class="font-mono">{{ gun.gunTemp }}℃ / {{ gun.batteryTemp }}℃</span>
       </div>
       <div class="flex items-center justify-between gap-2">
-        <span class="text-mute">BMS 需求</span>
+        <span class="text-mute shrink-0">BMS 需求</span>
         <span class="font-mono">{{ num(gun.maxVolts) }}V / {{ num(gun.maxAmps) }}A</span>
       </div>
       <div class="flex items-center justify-between gap-2">
+        <span class="text-mute shrink-0">启动方式</span>
+        <span class="font-mono truncate" :title="gun.startType">{{ gun.startType || '—' }}</span>
+      </div>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-mute shrink-0">卡号 / VIN</span>
+        <span class="font-mono truncate" :title="`${gun.cardNo || '—'} / ${gun.vin || '—'}`">
+          {{ gun.cardNo || '—' }} / {{ gun.vin || '—' }}
+        </span>
+      </div>
+      <div class="flex items-center justify-between gap-2">
+        <span class="text-mute shrink-0">交易流水号</span>
+        <span class="font-mono truncate" :title="gun.tradeNo">{{ gun.tradeNo || '—' }}</span>
+      </div>
+      <div class="flex items-center justify-between gap-2">
         <span class="text-mute shrink-0">状态信息</span>
-        <span
-          class="font-mono truncate"
-          :class="gun.stopReason ? 'text-amber-600' : 'text-fg-soft'"
-          :title="extraInfo"
-        >{{ extraInfo || '—' }}</span>
+        <span class="font-mono truncate" :class="statusInfo.cls" :title="statusInfo.text">{{ statusInfo.text }}</span>
       </div>
     </div>
   </div>

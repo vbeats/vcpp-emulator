@@ -18,38 +18,45 @@ const (
 
 // 枪归位状态
 const (
-	GunHomeNo    byte = 0x00
-	GunHomeYes   byte = 0x01
+	GunHomeNo     byte = 0x00
+	GunHomeYes    byte = 0x01
 	GunHomeUnkown byte = 0x02
 )
 
 // 启动方式
 const (
-	StartTypeCard byte = 0x01 // 刷卡
+	StartTypeCard    byte = 0x01 // 刷卡
 	StartTypeAccount byte = 0x02 // 账号
-	StartTypeVin  byte = 0x03 // VIN 码
+	StartTypeVin     byte = 0x03 // VIN 码
+	StartTypeRemote  byte = 0x04 // 平台远程启机（本地展示用，不属于 0x31 启动方式枚举）
 )
 
 // 交易标识
 const (
-	TradeTypeApp    byte = 0x01 // app 启动
-	TradeTypeCard   byte = 0x02 // 卡启动
+	TradeTypeApp     byte = 0x01 // app 启动
+	TradeTypeCard    byte = 0x02 // 卡启动
 	TradeTypeOffline byte = 0x04 // 离线卡启动
-	TradeTypeVin    byte = 0x05 // VIN 启动
+	TradeTypeVin     byte = 0x05 // VIN 启动
 )
 
 // 停止原因
 const (
-	StopReasonRemote    byte = 0x40 // APP 远程停止
-	StopReasonSocFull   byte = 0x41 // SOC 100%
-	StopReasonEnergy    byte = 0x42 // 电量满足
-	StopReasonAmount    byte = 0x43 // 金额满足
-	StopReasonTime      byte = 0x44 // 时间满足
-	StopReasonManual    byte = 0x45 // 手动停止
-	StopReasonCardStop  byte = 0x46 // 刷卡停止
-	StopReasonFault     byte = 0x6A // 系统闭锁（异常中止）
-	StopReasonUnknown   byte = 0x90 // 未知原因
+	StopReasonRemote   byte = 0x40 // APP 远程停止
+	StopReasonSocFull  byte = 0x41 // SOC 100%
+	StopReasonEnergy   byte = 0x42 // 电量满足
+	StopReasonAmount   byte = 0x43 // 金额满足
+	StopReasonTime     byte = 0x44 // 时间满足
+	StopReasonManual   byte = 0x45 // 手动停止
+	StopReasonCardStop byte = 0x46 // 刷卡停止
+	StopReasonFault    byte = 0x6A // 系统闭锁（异常中止）
+	StopReasonUnknown  byte = 0x90 // 未知原因
 )
+
+// BMS 中止充电原因（0x1D 第 4 字节）：7-8 位为充电机主动中止，01 表示主动中止
+const BmsStopReasonChargerActive byte = 0x40
+
+// 充电机中止充电原因（0x21 第 4 字节）：3-4 位为人工中止，01 表示人工中止
+const MotorStopReasonManual byte = 0x04
 
 // StopReasonDesc 停止原因描述
 func StopReasonDesc(r byte) string {
@@ -99,10 +106,10 @@ func (s Section) Price() float64 { return s.Ep + s.Sp }
 
 // BillingModel 计费模型（0x0A / 0x58）
 type BillingModel struct {
-	ModelNo    uint16    `json:"modelNo"`    // 计费模型编号
-	Sections   []Section `json:"sections"`   // 费率段
-	LossRatio  byte      `json:"lossRatio"`  // 计损比例
-	RateIndex  []byte    `json:"rateIndex"`  // 48 个半小时时段各自指向的费率段
+	ModelNo   uint16    `json:"modelNo"`   // 计费模型编号
+	Sections  []Section `json:"sections"`  // 费率段
+	LossRatio byte      `json:"lossRatio"` // 计损比例
+	RateIndex []byte    `json:"rateIndex"` // 48 个半小时时段各自指向的费率段
 }
 
 // PriceAt 取指定时刻的单价（元/度）
@@ -338,6 +345,7 @@ func BuildApplyCharge(a ApplyCharge) []byte {
 
 // BuildRemoteStartAck 构造 0x33 / 0xA7 远程启机命令回复
 // 交易流水号 16B + 桩编号 7B + 枪号 1B + 启动结果 1B + 失败原因 1B
+// 交易流水号统一按 32 位 BCD 右对齐（左侧补 0），与其他上行报文口径一致。
 func BuildRemoteStartAck(tradeNo, pileNo string, gunNo, result, reason byte) []byte {
 	body := make([]byte, 0, 26)
 	body = append(body, BcdEncode(tradeNo, 16)...)
@@ -696,10 +704,10 @@ func BuildQrSendAck(pileNo string, gunNo, result byte) []byte {
 
 // RateAmount 单个费率段的电量与金额
 type RateAmount struct {
-	Price    float64 // 单价（电价 + 服务费）
-	Energy   float64 // 电量
+	Price      float64 // 单价（电价 + 服务费）
+	Energy     float64 // 电量
 	LossEnergy float64 // 计损电量
-	Amount   float64 // 金额
+	Amount     float64 // 金额
 }
 
 // TradeRecord 交易记录（0x3B / 0x3D）
@@ -1025,18 +1033,41 @@ func ParseApplyChargeAck(body []byte) ApplyChargeAck {
 
 // RemoteCharge 0x34 / 0xA8 远程控制启机
 type RemoteCharge struct {
-	TradeNo  string
-	PileNo   string
-	GunNo    byte
-	CardNo   string  // 逻辑卡号
-	PhyCard  uint64  // 物理卡号
-	Balance  float64 // 账户余额
+	TradeNo string
+	PileNo  string
+	GunNo   byte
+	CardNo  string  // 逻辑卡号
+	PhyCard uint64  // 物理卡号
+	Balance float64 // 账户余额
 }
 
 // ParseRemoteCharge 解析 0x34 / 0xA8
+// ValidRemoteChargeBody 校验 0x34 / 0xA8 远程启机报文是否合法：
+// 交易流水号固定 16B BCD，桩编号 7B + 枪号 1B + 逻辑卡号 8B + 物理卡号 8B + 余额 4B = 44B；
+// 0xA8（V1.8）另带最大功率 2B = 46B，V2.1 再带 SOC 限制 1B + 电量限制 4B = 51B。
+func ValidRemoteChargeBody(cmd byte, body []byte) bool {
+	switch cmd {
+	case CmdRemoteCharge:
+		return len(body) == 44 && isBcdBytes(body[:16])
+	case CmdRemoteCharge2:
+		return (len(body) == 46 || len(body) == 51) && isBcdBytes(body[:16])
+	default:
+		return false
+	}
+}
+
+func isBcdBytes(b []byte) bool {
+	for _, v := range b {
+		if v>>4 > 9 || v&0x0F > 9 {
+			return false
+		}
+	}
+	return true
+}
+
 func ParseRemoteCharge(body []byte) RemoteCharge {
 	rc := RemoteCharge{}
-	if len(body) < 24 {
+	if len(body) < 44 {
 		return rc
 	}
 	rc.TradeNo = BcdDecode(body[:16])

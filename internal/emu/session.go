@@ -3,6 +3,7 @@ package emu
 import (
 	"math"
 	"math/rand"
+	"strings"
 	"time"
 
 	"vcpp-emulator/internal/ykc"
@@ -10,10 +11,10 @@ import (
 
 // 充电阶段
 const (
-	PhaseWaitAck    = "waitAck"    // 已发起申请，等待平台确认启动
-	PhaseCharging   = "charging"   // 充电中
-	PhaseStopping   = "stopping"   // 已结束充电，等待交易记录确认
-	PhaseSettled    = "settled"    // 平台已确认交易记录
+	PhaseWaitAck  = "waitAck"  // 已发起申请，等待平台确认启动
+	PhaseCharging = "charging" // 充电中
+	PhaseStopping = "stopping" // 已结束充电，等待交易记录确认
+	PhaseSettled  = "settled"  // 平台已确认交易记录
 )
 
 // Session 一次充电会话，承载车辆电池模型与实时计量数据
@@ -67,9 +68,31 @@ type Session struct {
 	VinUploaded  bool
 }
 
+// defaultVin 未填写 VIN 时模拟的默认车辆 VIN（17 位 ASCII，正序）
+const defaultVin = "LSVAU2180N2183294"
+
+// normalizeVin 规范化 VIN：去空白转大写，仅保留 ASCII 字母数字，最多 17 位；为空时回退默认模拟 VIN，
+// 避免充电握手 / 交易记录中输出全 0xFF 被当作乱码。
+func normalizeVin(vin string) string {
+	var b strings.Builder
+	for _, r := range strings.ToUpper(strings.TrimSpace(vin)) {
+		if (r >= '0' && r <= '9') || (r >= 'A' && r <= 'Z') {
+			b.WriteRune(r)
+			if b.Len() == 17 {
+				break
+			}
+		}
+	}
+	if b.Len() == 0 {
+		return defaultVin
+	}
+	return b.String()
+}
+
 // NewSession 创建充电会话
 func NewSession(tradeNo string, startType byte, cardNo, vin string, target ChargeTarget,
 	batteryKwh float64, startSoc int, maxVoltage, maxCurrent float64, meterStart float64) *Session {
+	vin = normalizeVin(vin)
 	if batteryKwh <= 0 {
 		batteryKwh = 60
 	}

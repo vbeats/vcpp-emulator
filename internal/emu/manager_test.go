@@ -5,6 +5,7 @@ import (
 
 	"vcpp-emulator/internal/logger"
 	"vcpp-emulator/internal/store"
+	"vcpp-emulator/internal/ykc"
 )
 
 // newTestManager 构造指向本机不可用端口的管理器，避免测试期间真实联网
@@ -81,5 +82,65 @@ func TestManualStartStop(t *testing.T) {
 	}
 	if n := mgr.ConnectedCount(); n != 0 {
 		t.Fatalf("停止后仍存在 %d 条连接", n)
+	}
+}
+
+// TestHandleTradeAckIgnoresLeadingZeros 平台 0x40 回传的 32 位流水号带前导 0 时，仍应结算会话并退出「停止中」
+func TestHandleTradeAckIgnoresLeadingZeros(t *testing.T) {
+	logBus, err := logger.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(logBus.Close)
+
+	cfg := store.PileConfig{ID: "pile-1", PileNo: "37000100010001", GunCount: 1, Enabled: true}
+	server := store.ServerConfig{Host: "127.0.0.1", Port: 1, Version: "V15"}
+	p := NewPile(cfg, server, logBus, nil)
+	g := p.guns[0]
+	g.status = GunStopping
+	g.plugged = true
+	g.session = &Session{TradeNo: "0202612312138455487627137025", Phase: PhaseStopping}
+
+	body := append(ykc.BcdEncode("00000202612312138455487627137025", 16), 0x00)
+	p.handleTradeAck(ykc.Frame{Cmd: ykc.CmdTradeAck, Body: body})
+
+	if g.status != GunPlugged || g.session != nil {
+		t.Fatalf("收到交易记录确认后应结算为已插枪状态，实际 status=%s session=%v", g.status, g.session)
+	}
+	if !sameTradeNo("0202612312138455487627137025", "00000202612312138455487627137025") {
+		t.Fatal("忽略前导 0 比较流水号应相等")
+	}
+}
+
+// TestStopResetsGunState 断开连接（停止桩）时应复位全部枪状态：清空会话并回到空闲未插枪
+func TestStopResetsGunState(t *testing.T) {
+	logBus, err := logger.New(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(logBus.Close)
+
+	cfg := store.PileConfig{ID: "pile-1", PileNo: "37000100010001", GunCount: 2, Enabled: true}
+	server := store.ServerConfig{Host: "127.0.0.1", Port: 1, Version: "V15"}
+	p := NewPile(cfg, server, logBus, nil)
+	p.guns[0].status = GunPlugged
+	p.guns[0].plugged = true
+	p.guns[1].status = GunStarting
+	p.guns[1].plugged = true
+	p.guns[1].session = &Session{TradeNo: "0202612312138455487627137025", Phase: PhaseWaitAck}
+	p.guns[1].lastResult = &Session{TradeNo: "old"}
+	p.qrPrefix = "https://qr.example/?No="
+	p.guns[1].qrCode = "https://qr.example/1"
+
+	p.Stop()
+
+	for i, g := range p.guns {
+		if g.status != GunIdle || g.plugged || g.session != nil || g.lastResult != nil || g.qrCode != "" {
+			t.Fatalf("枪 %d 断开后未复位: status=%s plugged=%v session=%v lastResult=%v qr=%q",
+				i+1, g.status, g.plugged, g.session, g.lastResult, g.qrCode)
+		}
+	}
+	if p.qrPrefix != "" {
+		t.Fatalf("断开后二维码前缀未清空: %q", p.qrPrefix)
 	}
 }

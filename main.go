@@ -3,10 +3,13 @@ package main
 import (
 	"embed"
 	"log"
+	"os"
+	"path/filepath"
 
 	"vcpp-emulator/internal/emu"
 	"vcpp-emulator/internal/gas"
 	"vcpp-emulator/internal/logger"
+	"vcpp-emulator/internal/store"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 )
@@ -23,6 +26,24 @@ func init() {
 	application.RegisterEvent[[]emu.PileView]("state")
 	application.RegisterEvent[[]gas.DispenserView]("gasState")
 	application.RegisterEvent[gas.PushMessage]("gasPush")
+}
+
+// loadWindowConfig 启动前读取上次保存的主窗口尺寸，未配置时使用默认尺寸
+func loadWindowConfig() (int, int) {
+	for _, dir := range []string{
+		filepath.Join(appDir(), "data"),
+		filepath.Join(os.TempDir(), "vcpp-emulator", "data"),
+	} {
+		st, err := store.New(dir)
+		if err != nil {
+			continue
+		}
+		cfg := st.Get()
+		if cfg.Window.Width > 0 && cfg.Window.Height > 0 {
+			return cfg.Window.Width, cfg.Window.Height
+		}
+	}
+	return store.DefaultWindowWidth, store.DefaultWindowHeight
 }
 
 func main() {
@@ -45,12 +66,13 @@ func main() {
 	// 事件推送依赖应用实例，需在 Run 之前注入
 	svc.setApp(app)
 
-	app.Window.NewWithOptions(application.WebviewWindowOptions{
+	winWidth, winHeight := loadWindowConfig()
+	win := app.Window.NewWithOptions(application.WebviewWindowOptions{
 		Title:            "设备模拟器 · vcpp-emulator",
-		Width:            1680,
-		Height:           1020,
-		MinWidth:         1200,
-		MinHeight:        760,
+		Width:            winWidth,
+		Height:           winHeight,
+		MinWidth:         store.MinWindowWidth,
+		MinHeight:        store.MinWindowHeight,
 		BackgroundColour: application.NewRGB(241, 245, 250),
 		URL:              "/",
 		Mac: application.MacWindow{
@@ -59,6 +81,7 @@ func main() {
 			TitleBar:                application.MacTitleBarHiddenInset,
 		},
 	})
+	svc.attachWindow(win)
 
 	// Run 会阻塞直到应用退出
 	if err := app.Run(); err != nil {

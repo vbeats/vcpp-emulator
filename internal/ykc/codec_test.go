@@ -426,3 +426,34 @@ func TestParseBillingModelDeepValley(t *testing.T) {
 		t.Fatalf("深谷时段价格应为 0.7，实际 %v", got)
 	}
 }
+
+func TestRemoteChargeAckTradeNo(t *testing.T) {
+	// 标准 0x34 报文：16B 流水号（32 位）+ 7B 桩编号 + 枪号 + 20B 固定尾部，共 44B
+	full := append([]byte{}, BcdEncode("00000202612312138459084750327810", 16)...)
+	full = append(full, BcdEncode("37000100010001", 7)...)
+	full = append(full, 0x01)
+	full = append(full, make([]byte, 20)...)
+	if !ValidRemoteChargeBody(CmdRemoteCharge, full) {
+		t.Fatal("标准 44B 0x34 报文应合法")
+	}
+	rc := ParseRemoteCharge(full)
+	if rc.TradeNo != "00000202612312138459084750327810" || rc.PileNo != "37000100010001" || rc.GunNo != 1 {
+		t.Fatalf("标准 16B 流水号解析不符: %+v", rc)
+	}
+	ack := BuildRemoteStartAck(rc.TradeNo, rc.PileNo, rc.GunNo, 0x01, 0x00)
+	if len(ack) != 26 {
+		t.Fatalf("0x33 消息体应为 26B，实际 %d", len(ack))
+	}
+	if got := BcdDecode(ack[:16]); got != rc.TradeNo {
+		t.Fatalf("0x33 流水号应原样回显: 期望 %s 实际 %s", rc.TradeNo, got)
+	}
+
+	// 14B 短流水号（42B 报文）不满足 16B BCD 规范，应判为非法（模拟器不响应、不补 0）
+	short, err := hex.DecodeString("020261231213845039566238924937000100010001010000000000000000000000000000000000000000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if ValidRemoteChargeBody(CmdRemoteCharge, short) {
+		t.Fatal("42B 非标 0x34 报文应判为非法")
+	}
+}

@@ -46,32 +46,32 @@ type ChargeTarget struct {
 
 // GunView 前端展示用枪状态
 type GunView struct {
-	No            int     `json:"no"`
-	Status        string  `json:"status"`
-	StatusCode    byte    `json:"statusCode"`
-	Plugged       bool    `json:"plugged"`
-	Voltage       float64 `json:"voltage"`
-	Current       float64 `json:"current"`
-	Power         float64 `json:"power"`
-	Soc           int     `json:"soc"`
-	Energy        float64 `json:"energy"`
-	Amount        float64 `json:"amount"`
-	Minutes       int     `json:"minutes"`
-	RemainMinutes int     `json:"remainMinutes"`
-	GunTemp       int     `json:"gunTemp"`
-	BatteryTemp   int     `json:"batteryTemp"`
-	TradeNo       string  `json:"tradeNo"`
-	StartType     string  `json:"startType"`
-	CardNo        string  `json:"cardNo"`
-	Vin           string  `json:"vin"`
-	Balance       float64 `json:"balance"`
-	Progress      float64 `json:"progress"` // 0~1
+	No            int          `json:"no"`
+	Status        string       `json:"status"`
+	StatusCode    byte         `json:"statusCode"`
+	Plugged       bool         `json:"plugged"`
+	Voltage       float64      `json:"voltage"`
+	Current       float64      `json:"current"`
+	Power         float64      `json:"power"`
+	Soc           int          `json:"soc"`
+	Energy        float64      `json:"energy"`
+	Amount        float64      `json:"amount"`
+	Minutes       int          `json:"minutes"`
+	RemainMinutes int          `json:"remainMinutes"`
+	GunTemp       int          `json:"gunTemp"`
+	BatteryTemp   int          `json:"batteryTemp"`
+	TradeNo       string       `json:"tradeNo"`
+	StartType     string       `json:"startType"`
+	CardNo        string       `json:"cardNo"`
+	Vin           string       `json:"vin"`
+	Balance       float64      `json:"balance"`
+	Progress      float64      `json:"progress"` // 0~1
 	Target        ChargeTarget `json:"target"`
-	StopReason    string  `json:"stopReason"`
-	WaitSeconds   int     `json:"waitSeconds"` // 等待平台确认剩余秒数
-	MaxVolts      float64 `json:"maxVolts"`    // 电池最高允许电压
-	MaxAmps       float64 `json:"maxAmps"`     // 电池最高允许电流
-	QrCode        string  `json:"qrCode"`      // 本枪二维码内容（前缀+枪号），未下发时为空
+	StopReason    string       `json:"stopReason"`
+	WaitSeconds   int          `json:"waitSeconds"` // 等待平台确认剩余秒数
+	MaxVolts      float64      `json:"maxVolts"`    // 电池最高允许电压
+	MaxAmps       float64      `json:"maxAmps"`     // 电池最高允许电流
+	QrCode        string       `json:"qrCode"`      // 本枪二维码内容（前缀+枪号），未下发时为空
 }
 
 // BillingSectionView 费率段展示（电费 + 服务费）
@@ -162,38 +162,38 @@ func slotTime(i int) string {
 
 // PileView 前端展示用桩状态
 type PileView struct {
-	ID         string    `json:"id"`
-	PileNo     string    `json:"pileNo"`
-	Version    string    `json:"version"`
-	VersionDesc string   `json:"versionDesc"`
-	Addr       string    `json:"addr"`
-	Status     string    `json:"status"`
-	GunCount   int       `json:"gunCount"`
-	PileType   string    `json:"pileType"`
-	RatedPower float64   `json:"ratedPower"`
-	ProgramVer string    `json:"programVer"`
-	Enabled    bool      `json:"enabled"`
-	LoggedIn   bool      `json:"loggedIn"`
-	LastError  string    `json:"lastError"`
-	SentFrames int64     `json:"sentFrames"`
-	RecvFrames int64     `json:"recvFrames"`
-	Billing    string    `json:"billing"`
+	ID           string       `json:"id"`
+	PileNo       string       `json:"pileNo"`
+	Version      string       `json:"version"`
+	VersionDesc  string       `json:"versionDesc"`
+	Addr         string       `json:"addr"`
+	Status       string       `json:"status"`
+	GunCount     int          `json:"gunCount"`
+	PileType     string       `json:"pileType"`
+	RatedPower   float64      `json:"ratedPower"`
+	ProgramVer   string       `json:"programVer"`
+	Enabled      bool         `json:"enabled"`
+	LoggedIn     bool         `json:"loggedIn"`
+	LastError    string       `json:"lastError"`
+	SentFrames   int64        `json:"sentFrames"`
+	RecvFrames   int64        `json:"recvFrames"`
+	Billing      string       `json:"billing"`
 	BillingModel *BillingView `json:"billingModel"` // 当前下发的计费模型（含全天 48 时段价格）
-	ConnectedAt string   `json:"connectedAt"`
-	QrPrefix   string    `json:"qrPrefix"` // 平台下发的二维码前缀（不含枪号），未下发时为空
-	Guns       []GunView `json:"guns"`
+	ConnectedAt  string       `json:"connectedAt"`
+	QrPrefix     string       `json:"qrPrefix"` // 平台下发的二维码前缀（不含枪号），未下发时为空
+	Guns         []GunView    `json:"guns"`
 }
 
 // StartRequest 启动充电请求
 type StartRequest struct {
-	PileID   string  `json:"pileId"`
-	GunNo    int     `json:"gunNo"`
-	StartType byte   `json:"startType"` // 1 刷卡 3 VIN
-	CardNo   string  `json:"cardNo"`
-	Vin      string  `json:"vin"`
-	Target   ChargeTarget `json:"target"`
-	BatteryKwh float64 `json:"batteryKwh"`
-	StartSoc int      `json:"startSoc"`
-	MaxVoltage float64 `json:"maxVoltage"`
-	MaxCurrent float64 `json:"maxCurrent"`
+	PileID     string       `json:"pileId"`
+	GunNo      int          `json:"gunNo"`
+	StartType  byte         `json:"startType"` // 1 刷卡 3 VIN
+	CardNo     string       `json:"cardNo"`
+	Vin        string       `json:"vin"`
+	Target     ChargeTarget `json:"target"`
+	BatteryKwh float64      `json:"batteryKwh"`
+	StartSoc   int          `json:"startSoc"`
+	MaxVoltage float64      `json:"maxVoltage"`
+	MaxCurrent float64      `json:"maxCurrent"`
 }

@@ -70,6 +70,19 @@ func TestSaveConfigPersistsToLocalFile(t *testing.T) {
 		}
 	}
 
+	// 界面保存配置（未携带 window）不应覆盖已记录的窗口尺寸
+	if err := st.UpdateWindowSize(1980, 1280); err != nil {
+		t.Fatal(err)
+	}
+	cfg2 := st.Get()
+	cfg2.Window = store.WindowConfig{}
+	if err := svc.SaveConfig(cfg2); err != nil {
+		t.Fatal(err)
+	}
+	if got := st.Get().Window; got.Width != 1980 || got.Height != 1280 {
+		t.Fatalf("保存配置不应重置窗口尺寸: %+v", got)
+	}
+
 	// 重启后（重新创建 Store）应原样恢复
 	restarted, err := store.New(dataDir)
 	if err != nil {

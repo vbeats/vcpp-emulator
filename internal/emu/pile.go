@@ -17,18 +17,18 @@ import (
 
 // 流程超时与重试策略
 const (
-	dialTimeout      = 5 * time.Second
-	writeTimeout     = 5 * time.Second
-	loginTimeout     = 10 * time.Second
-	startAckTimeout  = 30 * time.Second
-	tradeAckTimeout  = 5 * time.Second
-	tradeMaxRetry    = 3
-	tradeRetryAfter  = 30 * time.Second
-	tickInterval     = 1 * time.Second
-	bmsPeriod        = 15 * time.Second // 充电过程 BMS 帧（0x23/0x25）上送周期
-	eventChanSize    = 256
-	cmdChanSize      = 32
-	readBufSize      = 4096
+	dialTimeout     = 5 * time.Second
+	writeTimeout    = 5 * time.Second
+	loginTimeout    = 10 * time.Second
+	startAckTimeout = 30 * time.Second
+	tradeAckTimeout = 5 * time.Second
+	tradeMaxRetry   = 3
+	tradeRetryAfter = 30 * time.Second
+	tickInterval    = 1 * time.Second
+	bmsPeriod       = 15 * time.Second // 充电过程 BMS 帧（0x23/0x25）上送周期
+	eventChanSize   = 256
+	cmdChanSize     = 32
+	readBufSize     = 4096
 )
 
 // defaultReconnectSec 断线自动重连的默认间隔（配置缺省或越界时使用）
@@ -66,7 +66,7 @@ type gun struct {
 	maxVoltage    float64
 	maxCurrent    float64
 	qrCode        string // 平台按枪下发的完整二维码内容（0x9C/0x9E），空则回退前缀拼接
-	dirty         bool // 状态变位，需要立即上送实时数据
+	dirty         bool   // 状态变位，需要立即上送实时数据
 }
 
 // Pile 单个充电桩模拟器：一条 TCP 连接 + 多把枪
@@ -76,18 +76,18 @@ type Pile struct {
 	spec   *ykc.Spec
 	log    *logger.Bus
 
-	mu         sync.Mutex
-	status     string
-	lastError  string
-	loggedIn   bool
-	connected  bool // 已建立 TCP 连接，供退出时统计与销毁
-	sentFrames int64
-	recvFrames int64
-	billing    *ykc.BillingModel
+	mu          sync.Mutex
+	status      string
+	lastError   string
+	loggedIn    bool
+	connected   bool // 已建立 TCP 连接，供退出时统计与销毁
+	sentFrames  int64
+	recvFrames  int64
+	billing     *ykc.BillingModel
 	connectedAt *time.Time
-	qrPrefix   string // 平台下发的二维码前缀（不含桩号/枪号），断线后清空
-	qrFormat   byte   // 0xF0 二维码格式：0x00 前缀+桩编号；0x01 前缀+桩编号+枪编号
-	guns       []*gun
+	qrPrefix    string // 平台下发的二维码前缀（不含桩号/枪号），断线后清空
+	qrFormat    byte   // 0xF0 二维码格式：0x00 前缀+桩编号；0x01 前缀+桩编号+枪编号
+	guns        []*gun
 
 	// 以下字段仅由运行协程访问
 	conn   net.Conn
@@ -183,8 +183,21 @@ func (p *Pile) Stop() {
 	p.loggedIn = false
 	p.connected = false
 	p.connectedAt = nil
-	p.clearQrLocked()
+	p.resetStateLocked()
 	p.mu.Unlock()
+}
+
+// resetStateLocked 复位模拟器状态：清空各枪充电会话与结算快照，恢复空闲未插枪，
+// 并清空平台下发的二维码前缀与枪二维码。调用方需持有 p.mu。
+func (p *Pile) resetStateLocked() {
+	for _, g := range p.guns {
+		g.session = nil
+		g.lastResult = nil
+		g.status = GunIdle
+		g.plugged = false
+		g.dirty = false
+	}
+	p.clearQrLocked()
 }
 
 // IsConnected 是否已建立 TCP 连接
@@ -279,9 +292,9 @@ func (p *Pile) serveOnce(ctx context.Context, appCfg store.AppConfig) {
 		p.loggedIn = false
 		p.connected = false
 		p.connectedAt = nil
-		p.clearQrLocked()
+		p.resetStateLocked()
 		p.mu.Unlock()
-		p.log.Infof("桩 %s 连接已断开 %s", p.cfg.PileNo, addr)
+		p.log.Infof("桩 %s 连接已断开并已复位枪状态 %s", p.cfg.PileNo, addr)
 	}()
 
 	if !p.login(ctx) {
@@ -548,7 +561,11 @@ func (p *Pile) send(cmd byte, body []byte, desc string) error {
 		return err
 	}
 	p.sentFrames++
-	p.log.Frame(logger.LevelInfo, p.cfg.PileNo, 0, "TX", fmt.Sprintf("0x%02X %s", cmd, desc), desc, ykc.ToHex(raw))
+	msg := desc
+	if detail := p.spec.DescribeFrame(cmd, body); detail != "" {
+		msg = desc + " | " + detail
+	}
+	p.log.Frame(logger.LevelInfo, p.cfg.PileNo, 0, "TX", fmt.Sprintf("0x%02X %s", cmd, desc), msg, ykc.ToHex(raw))
 	return nil
 }
 
@@ -593,16 +610,16 @@ func (p *Pile) sendRealTime(g *gun) {
 		plugged = 0x01
 	}
 	data := ykc.RealTimeData{
-		TradeNo:     "",
-		PileNo:      p.cfg.PileNo,
-		GunNo:       g.no,
-		Status:      status,
-		GunHome:     ykc.GunHomeUnkown,
-		Plugged:     plugged,
-		GunTemp:     0,
+		TradeNo:        "",
+		PileNo:         p.cfg.PileNo,
+		GunNo:          g.no,
+		Status:         status,
+		GunHome:        ykc.GunHomeUnkown,
+		Plugged:        plugged,
+		GunTemp:        0,
 		BatteryMaxTemp: 0,
-		Soc:         0,
-		RemainMinutes: 0,
+		Soc:            0,
+		RemainMinutes:  0,
 	}
 	if s != nil {
 		data.TradeNo = s.TradeNo
@@ -678,10 +695,10 @@ func (p *Pile) sendMotorStart(g *gun) {
 		return
 	}
 	m := ykc.MotorStart{
-		BmsInfo:    s.BMS,
-		TradeNo:    s.TradeNo,
-		PileNo:     p.cfg.PileNo,
-		GunNo:      g.no,
+		BmsInfo:     s.BMS,
+		TradeNo:     s.TradeNo,
+		PileNo:      p.cfg.PileNo,
+		GunNo:       g.no,
 		StartResult: 0x00,
 		MeterValue:  s.MeterEnd,
 	}
@@ -780,6 +797,22 @@ func (p *Pile) sendChargeFinish(g *gun) {
 	}
 	p.mu.Unlock()
 	_ = p.send(ykc.CmdChargeFinish, ykc.BuildChargeFinish(f), fmt.Sprintf("充电结束 枪%d", g.no))
+}
+
+// sendStopAborts 上送充电阶段 BMS 中止（0x1D）与充电阶段充电机中止（0x21）
+func (p *Pile) sendStopAborts(g *gun, bmsReason, motorReason byte) {
+	p.mu.Lock()
+	s := g.session
+	if s == nil {
+		p.mu.Unlock()
+		return
+	}
+	tradeNo := s.TradeNo
+	p.mu.Unlock()
+	_ = p.send(ykc.CmdBmsStop, ykc.BuildBmsStop(tradeNo, p.cfg.PileNo, g.no, bmsReason, 0x0000, 0x00),
+		fmt.Sprintf("充电阶段BMS中止 枪%d", g.no))
+	_ = p.send(ykc.CmdMotorStop, ykc.BuildMotorStop(tradeNo, p.cfg.PileNo, g.no, motorReason, 0x0000, 0x00),
+		fmt.Sprintf("充电阶段充电机中止 枪%d", g.no))
 }
 
 // startCharge 发起启动充电申请
@@ -899,8 +932,11 @@ func (p *Pile) sendTrade(g *gun) {
 	s.TradeSentAt = time.Now()
 
 	tradeType := ykc.TradeTypeCard
-	if s.StartType == ykc.StartTypeVin {
+	switch s.StartType {
+	case ykc.StartTypeVin:
 		tradeType = ykc.TradeTypeVin
+	case ykc.StartTypeRemote, ykc.StartTypeAccount:
+		tradeType = ykc.TradeTypeApp
 	}
 	rec := ykc.TradeRecord{
 		TradeNo:     s.TradeNo,
@@ -932,7 +968,11 @@ func (p *Pile) sendTrade(g *gun) {
 func (p *Pile) handleDown(f ykc.Frame) {
 	desc := ykc.CmdDesc(f.Cmd)
 	// 打印服务端下发的原始帧字节（含序列号/长度/CRC），与 TX 上行 hex 对称，便于按字节核对序号回显。
-	p.log.Frame(logger.LevelInfo, p.cfg.PileNo, 0, "RX", fmt.Sprintf("0x%02X %s seq=%d", f.Cmd, desc, f.Seq), desc, ykc.ToHex(f.Raw))
+	rxMsg := desc
+	if detail := p.spec.DescribeFrame(f.Cmd, f.Body); detail != "" {
+		rxMsg = desc + " | " + detail
+	}
+	p.log.Frame(logger.LevelInfo, p.cfg.PileNo, 0, "RX", fmt.Sprintf("0x%02X %s seq=%d", f.Cmd, desc, f.Seq), rxMsg, ykc.ToHex(f.Raw))
 
 	switch f.Cmd {
 	case ykc.CmdLoginAck:
@@ -1147,7 +1187,18 @@ func (p *Pile) handleApplyChargeAck(f ykc.Frame) {
 
 // handleRemoteCharge 平台远程启机
 func (p *Pile) handleRemoteCharge(f ykc.Frame) {
+	if !ykc.ValidRemoteChargeBody(f.Cmd, f.Body) {
+		p.log.Errorf("桩 %s 收到非法远程启机数据帧 0x%02X（%dB），交易流水号须为 16 字节 BCD 且报文长度符合协议，不响应",
+			p.cfg.PileNo, f.Cmd, len(f.Body))
+		return
+	}
 	rc := ykc.ParseRemoteCharge(f.Body)
+	p.log.Infof("桩 %s 收到远程启机：流水号 %s 桩编号 %s 枪号 %d", p.cfg.PileNo, rc.TradeNo, rc.PileNo, rc.GunNo)
+	if strings.TrimLeft(rc.PileNo, "0") != strings.TrimLeft(p.cfg.PileNo, "0") {
+		_ = p.send(p.spec.RemoteStartAck, ykc.BuildRemoteStartAck(rc.TradeNo, p.cfg.PileNo, rc.GunNo, 0x00, 0x01), "远程启机回复")
+		p.log.Warnf("桩 %s 拒绝远程启机：设备编号不匹配 %s", p.cfg.PileNo, rc.PileNo)
+		return
+	}
 	g := p.gunByNo(rc.GunNo)
 	if g == nil {
 		_ = p.send(p.spec.RemoteStartAck, ykc.BuildRemoteStartAck(rc.TradeNo, p.cfg.PileNo, rc.GunNo, 0x00, 0x01), "远程启机回复")
@@ -1162,8 +1213,10 @@ func (p *Pile) handleRemoteCharge(f ykc.Frame) {
 	}
 	g.plugged = true
 	g.status = GunCharging
-	target := p.defaultTarget()
-	s := NewSession(rc.TradeNo, ykc.StartTypeCard, rc.CardNo, "", target,
+	// 平台远程启机不带充电目标，仅按平台停机指令或 SOC 充满结束
+	target := ChargeTarget{}
+	cardNo := strings.TrimLeft(rc.CardNo, "0")
+	s := NewSession(rc.TradeNo, ykc.StartTypeRemote, cardNo, "", target,
 		60, 20, g.maxVoltage, g.maxCurrent, p.meterBase())
 	s.Phase = PhaseCharging
 	s.Balance = rc.Balance
@@ -1219,7 +1272,7 @@ func (p *Pile) handleTradeAck(f ykc.Frame) {
 	p.mu.Lock()
 	var hit *gun
 	for _, g := range p.guns {
-		if g.session != nil && g.session.TradeNo == tradeNo {
+		if g.session != nil && sameTradeNo(g.session.TradeNo, tradeNo) {
 			hit = g
 			break
 		}
@@ -1233,9 +1286,16 @@ func (p *Pile) handleTradeAck(f ykc.Frame) {
 			hit.status = GunIdle
 		}
 		hit.dirty = true
+	} else {
+		p.log.Warnf("桩 %s 交易记录确认流水号未匹配到会话：%s", p.cfg.PileNo, tradeNo)
 	}
 	p.mu.Unlock()
 	p.notify()
+}
+
+// sameTradeNo 比较交易流水号时忽略前导 0，兼容平台 16B BCD 右对齐补 0 回传（如 28 位原值回传为 32 位）。
+func sameTradeNo(a, b string) bool {
+	return strings.TrimLeft(a, "0") == strings.TrimLeft(b, "0")
 }
 
 // ---------------- 外部指令 ----------------
@@ -1252,6 +1312,8 @@ func (p *Pile) handleCommand(c command) {
 			s := g.session
 			p.mu.Unlock()
 			if s != nil {
+				// 手动停止：先上送 BMS 主动中止、充电机人工中止，再上送充电结束与交易记录
+				p.sendStopAborts(g, ykc.BmsStopReasonChargerActive, ykc.MotorStopReasonManual)
 				p.finishCharge(g, ykc.StopReasonManual)
 			} else {
 				p.log.Warnf("桩 %s 枪 %d 未在充电，忽略停止指令", p.cfg.PileNo, g.no)
@@ -1347,10 +1409,6 @@ func (p *Pile) nextTradeNo(gunNo byte) string {
 // meterBase 电表起值基准（按桩号派生，保证同一枪每次充电递增）
 func (p *Pile) meterBase() float64 {
 	return 1000 + float64(time.Now().Unix()%100000)/10
-}
-
-func (p *Pile) defaultTarget() ChargeTarget {
-	return ChargeTarget{Mode: TargetAmount, Amount: 50, Minute: 60, Energy: 40, Soc: 90}
 }
 
 func (p *Pile) setState(status string, err string) {
@@ -1486,6 +1544,8 @@ func startTypeDesc(t byte) string {
 		return "账号"
 	case ykc.StartTypeVin:
 		return "VIN"
+	case ykc.StartTypeRemote:
+		return "平台远程"
 	}
 	return "刷卡"
 }

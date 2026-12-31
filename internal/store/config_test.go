@@ -7,6 +7,55 @@ import (
 	"testing"
 )
 
+// 默认窗口尺寸与用户调整后的尺寸往返持久化
+func TestWindowSizePersists(t *testing.T) {
+	dir := t.TempDir()
+	s, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := s.Get().Window; got.Width != DefaultWindowWidth || got.Height != DefaultWindowHeight {
+		t.Fatalf("默认窗口尺寸不符: %+v", got)
+	}
+	if err := s.UpdateWindowSize(1920, 1300); err != nil {
+		t.Fatal(err)
+	}
+	reloaded, err := New(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := reloaded.Get().Window; got.Width != 1920 || got.Height != 1300 {
+		t.Fatalf("窗口尺寸未持久化: %+v", got)
+	}
+	// 旧配置缺少 window 时回退默认尺寸
+	legacyDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(legacyDir, ConfigFile), []byte("server:\n  host: 1.2.3.4\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	legacy, err := New(legacyDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := legacy.Get().Window; got.Width != DefaultWindowWidth || got.Height != DefaultWindowHeight {
+		t.Fatalf("旧配置窗口尺寸应回退默认值: %+v", got)
+	}
+	// 越界尺寸回退默认值并记录说明
+	badDir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(badDir, ConfigFile), []byte("window:\n  width: 100\n  height: 99999\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	bad, err := New(badDir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := bad.Get().Window; got.Width != DefaultWindowWidth || got.Height != DefaultWindowHeight {
+		t.Fatalf("越界窗口尺寸应回退默认值: %+v", got)
+	}
+	if notes := strings.Join(bad.Notes(), "\n"); !strings.Contains(notes, "window.width") || !strings.Contains(notes, "window.height") {
+		t.Fatalf("越界窗口尺寸应记录修正说明: %s", notes)
+	}
+}
+
 func TestLastStartChargeRoundTrip(t *testing.T) {
 	dir := t.TempDir()
 	s, err := New(dir)

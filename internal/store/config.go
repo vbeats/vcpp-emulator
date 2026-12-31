@@ -42,6 +42,14 @@ const (
 	minServerPort        = 1
 	maxServerPort        = 65535
 
+	// 主窗口尺寸：默认启动高度 1200，用户调整后记录在配置中，下次启动沿用
+	DefaultWindowWidth  = 1680
+	DefaultWindowHeight = 1200
+	MinWindowWidth      = 1200
+	MinWindowHeight     = 760
+	maxWindowWidth      = 5120
+	maxWindowHeight     = 3600
+
 	defaultGunCount   = 1
 	defaultRatedPower = 120
 	defaultProgramVer = "220422"
@@ -87,6 +95,12 @@ const (
 	FuelTargetVolume = "volume" // 定量加油：达到指定升数自动停止
 )
 
+// WindowConfig 主窗口宽高（用户调整后由应用自动记录，下次启动按上次大小打开）
+type WindowConfig struct {
+	Width  int `json:"width" yaml:"width"`   // 窗口宽度（像素）
+	Height int `json:"height" yaml:"height"` // 窗口高度（像素）
+}
+
 // ServerConfig 服务端连接配置
 type ServerConfig struct {
 	Host    string `json:"host" yaml:"host"`       // 服务端 IP / 域名
@@ -131,7 +145,7 @@ type StartChargeForm struct {
 // 加油站各油枪只能从该目录中选择油号，油价亦按目录逐项统一配置。
 type FuelOption struct {
 	Code     string `json:"code" yaml:"code"`         // 油号：-10# / 0# / 92# / 95# / 98# / 100#
-	Name     string `json:"name" yaml:"name"`        // 展示名
+	Name     string `json:"name" yaml:"name"`         // 展示名
 	Category string `json:"category" yaml:"category"` // 柴油 / 汽油 / 甲醇
 	Color    string `json:"color" yaml:"color"`       // 界面区分色（十六进制）
 }
@@ -207,14 +221,14 @@ func FuelPriceOf(prices []FuelPrice, code string) float64 {
 // RabbitMQConfig RabbitMQ 推送配置（AMQP 0-9-1）。
 // 5672 为 RabbitMQ 默认 AMQP 端口；进度 / 订单以 routing key 区分。
 type RabbitMQConfig struct {
-	Host              string `json:"host" yaml:"host"`                              // 服务器地址
-	Port              int    `json:"port" yaml:"port"`                              // AMQP 端口
-	Username          string `json:"username" yaml:"username"`                      // 用户名
-	Password          string `json:"password" yaml:"password"`                      // 口令
-	Vhost             string `json:"vhost" yaml:"vhost"`                            // 虚拟主机
-	Exchange          string `json:"exchange" yaml:"exchange"`                      // 交换机
+	Host               string `json:"host" yaml:"host"`                               // 服务器地址
+	Port               int    `json:"port" yaml:"port"`                               // AMQP 端口
+	Username           string `json:"username" yaml:"username"`                       // 用户名
+	Password           string `json:"password" yaml:"password"`                       // 口令
+	Vhost              string `json:"vhost" yaml:"vhost"`                             // 虚拟主机
+	Exchange           string `json:"exchange" yaml:"exchange"`                       // 交换机
 	RoutingKeyProgress string `json:"routingKeyProgress" yaml:"routing-key-progress"` // 加油进度路由键
-	RoutingKeyOrder   string `json:"routingKeyOrder" yaml:"routing-key-order"`      // 加油订单路由键
+	RoutingKeyOrder    string `json:"routingKeyOrder" yaml:"routing-key-order"`       // 加油订单路由键
 }
 
 // HTTPPushConfig HTTP POST JSON 推送配置
@@ -228,17 +242,17 @@ type HTTPPushConfig struct {
 
 // NozzleConfig 单把油枪配置，枪号为字符串，按 1 ~ x 顺序排列
 type NozzleConfig struct {
-	No       string `json:"no" yaml:"no"`             // 枪号：1 / 2 / ...
+	No       string `json:"no" yaml:"no"`              // 枪号：1 / 2 / ...
 	FuelCode string `json:"fuelCode" yaml:"fuel-code"` // 油号，取自油号目录
 }
 
 // DispenserConfig 单台加油机配置。
 // 油机没有启用 / 停用状态：配置中存在即投入模拟运行。
 type DispenserConfig struct {
-	ID          string         `json:"id" yaml:"id"`                     // 内部唯一标识
+	ID          string         `json:"id" yaml:"id"`                    // 内部唯一标识
 	DispenserNo string         `json:"dispenserNo" yaml:"dispenser-no"` // 油机号
 	NozzleCount int            `json:"nozzleCount" yaml:"nozzle-count"` // 枪数量
-	Nozzles     []NozzleConfig `json:"nozzles" yaml:"nozzles"`           // 各枪油号配置
+	Nozzles     []NozzleConfig `json:"nozzles" yaml:"nozzles"`          // 各枪油号配置
 }
 
 // FuelTarget 加油目标：定额（金额）/ 定量（升数）/ 加满
@@ -267,10 +281,10 @@ func DefaultStartFuel() StartFuelForm {
 // GasConfig 加油站模块公共配置：数据推送形式、统一油价与油机列表。
 // 该配置属于整个油站，不随单台油机下放，所有油机共用同一套推送通道与油价。
 type GasConfig struct {
-	PushMode        string            `json:"pushMode" yaml:"push-mode"`               // none / rabbitmq / http
-	RabbitMQ        RabbitMQConfig    `json:"rabbitmq" yaml:"rabbitmq"`                // RabbitMQ 推送配置
-	HTTP            HTTPPushConfig    `json:"http" yaml:"http"`                        // HTTP 推送配置
-	Prices          []FuelPrice       `json:"prices" yaml:"prices"`                    // 统一油价（按油号）
+	PushMode        string            `json:"pushMode" yaml:"push-mode"`                // none / rabbitmq / http
+	RabbitMQ        RabbitMQConfig    `json:"rabbitmq" yaml:"rabbitmq"`                 // RabbitMQ 推送配置
+	HTTP            HTTPPushConfig    `json:"http" yaml:"http"`                         // HTTP 推送配置
+	Prices          []FuelPrice       `json:"prices" yaml:"prices"`                     // 统一油价（按油号）
 	Dispensers      []DispenserConfig `json:"dispensers" yaml:"dispensers"`             // 油机列表
 	PushIntervalSec int               `json:"pushIntervalSec" yaml:"push-interval-sec"` // 加油过程推送周期（秒）
 	TankVolumeL     float64           `json:"tankVolumeL" yaml:"tank-volume-l"`         // 油箱容积 L，加满自动跳枪
@@ -355,9 +369,10 @@ type AppConfig struct {
 	ReconnectSec      int             `json:"reconnectSec" yaml:"reconnect-sec"`             // 重连间隔（秒）
 	DefaultTarget     ChargeTarget    `json:"defaultTarget" yaml:"default-target"`           // 默认充电目标
 	LastStartCharge   StartChargeForm `json:"lastStartCharge" yaml:"last-start-charge"`      // 最近一次启动充电表单填写内容
+	Window            WindowConfig    `json:"window" yaml:"window"`                          // 主窗口尺寸（下次启动沿用）
 }
 
-// defaultTargetMode 缺省充电目标模式（按金额）
+// defaultTargetMode 缺省充电目标模式（仅用于界面本地启机的初始值，默认按金额）
 const defaultTargetMode = "amount"
 
 // DefaultStartCharge 启动充电表单默认值
@@ -407,6 +422,10 @@ func Default() AppConfig {
 		DefaultTarget:     DefaultStartCharge().Target,
 		LastStartCharge:   DefaultStartCharge(),
 		Gas:               DefaultGas(),
+		Window: WindowConfig{
+			Width:  DefaultWindowWidth,
+			Height: DefaultWindowHeight,
+		},
 	}
 }
 
@@ -420,6 +439,7 @@ const configTemplate = `# vcpp-emulator 运行配置
 # - auto-connect 默认 false：应用启动后保持未连接，需在界面手动连接；手动连接的桩在通信中断后
 #   按 auto-reconnect（默认开启）以 reconnect-sec 为周期自动重连。
 # - piles 为桩列表（pile-no 为 14 位桩号）；last-start-charge 记录最近一次「启动充电」界面的填写内容。
+# - window.width / window.height：主窗口宽高，用户调整窗口后自动记录，下次启动按上次大小打开（缺省 1680x1200）。
 #
 # ---------------- 加油站模块（gas，全站公共配置） ----------------
 # - gas 为全站公共配置：所有油机共用同一套数据推送通道、油价与油箱容积，不按油机分别下放。
@@ -529,6 +549,17 @@ func (s *Store) Save(cfg AppConfig) error {
 	return s.write(s.path)
 }
 
+// UpdateWindowSize 仅更新主窗口宽高并落盘，避免与界面保存配置并发时互相覆盖其它字段
+func (s *Store) UpdateWindowSize(width, height int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.cfg.Window.Width == width && s.cfg.Window.Height == height {
+		return nil
+	}
+	s.cfg.Window = WindowConfig{Width: width, Height: height}
+	return s.write(s.path)
+}
+
 func (s *Store) load() error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -604,6 +635,19 @@ func normalize(cfg *AppConfig) []string {
 	reset(add, "real-time-idle-sec", &cfg.RealTimeIdleSec, minRealTimeIdleSec, maxRealTimeIdleSec, def.RealTimeIdleSec)
 	reset(add, "real-time-charge-sec", &cfg.RealTimeChargeSec, minRealTimeChargeSec, maxRealTimeChargeSec, def.RealTimeChargeSec)
 	reset(add, "reconnect-sec", &cfg.ReconnectSec, minReconnectSec, maxReconnectSec, def.ReconnectSec)
+
+	if cfg.Window.Width == 0 {
+		cfg.Window.Width = def.Window.Width
+	} else if cfg.Window.Width < MinWindowWidth || cfg.Window.Width > maxWindowWidth {
+		add("window.width=%d 超出 [%d,%d]，已回退 %d", cfg.Window.Width, MinWindowWidth, maxWindowWidth, def.Window.Width)
+		cfg.Window.Width = def.Window.Width
+	}
+	if cfg.Window.Height == 0 {
+		cfg.Window.Height = def.Window.Height
+	} else if cfg.Window.Height < MinWindowHeight || cfg.Window.Height > maxWindowHeight {
+		add("window.height=%d 超出 [%d,%d]，已回退 %d", cfg.Window.Height, MinWindowHeight, maxWindowHeight, def.Window.Height)
+		cfg.Window.Height = def.Window.Height
+	}
 
 	if cfg.DefaultTarget.Mode == "" {
 		cfg.DefaultTarget = def.DefaultTarget

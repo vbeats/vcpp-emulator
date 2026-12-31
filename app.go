@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"vcpp-emulator/internal/emu"
 	"vcpp-emulator/internal/gas"
@@ -14,6 +15,7 @@ import (
 	"vcpp-emulator/internal/ykc"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 // 前端事件名，需与 main.go 中 RegisterEvent 注册的名称一致
@@ -36,13 +38,67 @@ type App struct {
 	gasMgr   *gas.Manager // 加油机模拟器
 	logDir   string
 
-	pushMu   sync.Mutex
-	pushLog  []gas.PushMessage // 最近的推送记录，最新在后
+	pushMu  sync.Mutex
+	pushLog []gas.PushMessage // 最近的推送记录，最新在后
+
+	win          *application.WebviewWindow // 主窗口，用于监听尺寸变化并记录
+	winMu        sync.Mutex
+	winSaveTimer *time.Timer // 窗口缩放防抖保存定时器
 }
 
 // setApp 注入应用实例用于事件推送，小写方法不参与前端绑定
 func (a *App) setApp(app *application.App) {
 	a.wailsApp = app
+}
+
+// attachWindow 绑定主窗口并监听调整大小 / 关闭事件，把用户调整后的窗口尺寸记录到配置
+func (a *App) attachWindow(win *application.WebviewWindow) {
+	if win == nil {
+		return
+	}
+	a.win = win
+	win.OnWindowEvent(events.Common.WindowDidResize, func(*application.WindowEvent) {
+		a.scheduleWindowSizeSave()
+	})
+	win.OnWindowEvent(events.Common.WindowClosing, func(*application.WindowEvent) {
+		a.saveWindowSizeNow()
+	})
+}
+
+// scheduleWindowSizeSave 缩放过程中防抖，停止调整 800ms 后再读取尺寸并落盘
+func (a *App) scheduleWindowSizeSave() {
+	a.winMu.Lock()
+	defer a.winMu.Unlock()
+	if a.winSaveTimer != nil {
+		a.winSaveTimer.Stop()
+	}
+	a.winSaveTimer = time.AfterFunc(800*time.Millisecond, a.saveWindowSizeNow)
+}
+
+// saveWindowSizeNow 记录当前窗口尺寸；最大化 / 全屏 / 最小化时不覆盖上次普通尺寸
+func (a *App) saveWindowSizeNow() {
+	win := a.win
+	if win == nil || a.store == nil {
+		return
+	}
+	a.winMu.Lock()
+	if a.winSaveTimer != nil {
+		a.winSaveTimer.Stop()
+		a.winSaveTimer = nil
+	}
+	a.winMu.Unlock()
+	if win.IsMinimised() || win.IsMaximised() || win.IsFullscreen() {
+		return
+	}
+	w, h := win.Size()
+	if w < store.MinWindowWidth || h < store.MinWindowHeight {
+		return
+	}
+	if err := a.store.UpdateWindowSize(w, h); err != nil {
+		if a.logBus != nil {
+			a.logBus.Warnf("保存窗口尺寸失败: %v", err)
+		}
+	}
 }
 
 // ServiceStartup 服务启动初始化（wails v3 生命周期钩子）
@@ -161,6 +217,10 @@ func (a *App) GetConfig() store.AppConfig {
 
 // SaveConfig 保存配置并重新应用到模拟器
 func (a *App) SaveConfig(cfg store.AppConfig) error {
+	// 界面保存配置不回传 window（由窗口尺寸变化单独维护），缺省时保留已记录的窗口尺寸
+	if cfg.Window.Width <= 0 || cfg.Window.Height <= 0 {
+		cfg.Window = a.store.Get().Window
+	}
 	if err := a.store.Save(cfg); err != nil {
 		a.logBus.Errorf("配置保存失败: %v", err)
 		return err
