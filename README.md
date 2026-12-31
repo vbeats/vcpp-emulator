@@ -11,6 +11,15 @@
 
 开发约定（AI 编码助手必读）见 [AGENTS.md](AGENTS.md)。
 
+## demo
+
+<table>
+  <tr>
+    <td><img src="doc/1.png" width="400"></td>
+    <td><img src="doc/2.png" width="400"></td>
+  </tr>
+</table>
+
 ## 技术栈
 
 | 层次 | 选型 |
