@@ -1,7 +1,6 @@
 package gas
 
 import (
-	"encoding/json"
 	"fmt"
 	"strconv"
 	"sync"
@@ -20,19 +19,22 @@ const orderHistorySize = 50
 
 // Manager 多油机管理器：维护油机实例生命周期与订单历史
 type Manager struct {
-	mu      sync.RWMutex
-	units   map[string]*Dispenser
-	log     *logger.Bus
-	st      *store.Store
-	cfg     store.AppConfig
-	pusher  Pusher
+	mu       sync.RWMutex
+	units    map[string]*Dispenser
+	log      *logger.Bus
+	st       *store.Store
+	cfg      store.AppConfig
+	pusher   Pusher
 	onChange func()
 	onPush   func(PushMessage)
 
 	throttleMu sync.Mutex
 	pending    bool
 
-	seq   int64
+	// 数据推送连接状态：启动后默认未连接，需在界面手动「连接」；断开时不外发推送消息
+	pushConnected atomic.Bool
+
+	seq    int64
 	orders []FuelOrder // 最近订单，最新在前
 }
 
@@ -54,18 +56,17 @@ func NewManager(log *logger.Bus, st *store.Store, onChange func(), onPush func(P
 		onPush:   onPush,
 		orders:   make([]FuelOrder, 0, orderHistorySize),
 	}
-	m.pusher = NewPusher(m.cfg.Gas, m.onPushed)
+	m.pusher = m.wrapPusher(NewPusher(m.cfg.Gas, m.onPushed))
 	return m
 }
 
-// onPushed 推送通道回调：订单类报文顺带记入历史，其余原样回传界面
+// wrapPusher 用连接状态包装推送通道：断开时不外发，但订单历史仍照常记录
+func (m *Manager) wrapPusher(inner Pusher) Pusher {
+	return &managedPusher{inner: inner, connected: &m.pushConnected, onOrder: m.recordOrder}
+}
+
+// onPushed 推送通道回调：推送消息原样回传界面
 func (m *Manager) onPushed(msg PushMessage) {
-	if msg.Kind == PushKindOrder {
-		var o FuelOrder
-		if err := json.Unmarshal([]byte(msg.Payload), &o); err == nil {
-			m.recordOrder(o)
-		}
-	}
 	m.emitPush(msg)
 }
 
@@ -82,7 +83,13 @@ func (m *Manager) emitPush(msg PushMessage) {
 func (m *Manager) Apply(cfg store.AppConfig) {
 	m.mu.Lock()
 	m.cfg = cfg
-	newPusher := NewPusher(cfg.Gas, m.onPushed)
+	newPusher := m.wrapPusher(NewPusher(cfg.Gas, m.onPushed))
+	if newPusher.Channel() == ChannelNone {
+		// 切换为不推送时，原连接状态失效
+		if m.pushConnected.Swap(false) {
+			m.log.Infof("数据推送配置已切换为不推送，连接已断开")
+		}
+	}
 
 	for id, u := range m.units {
 		found := false
@@ -269,6 +276,36 @@ func (m *Manager) PushTarget() string {
 		return "未启用数据推送"
 	}
 	return m.pusher.Describe()
+}
+
+// PushConnected 数据推送通道是否已连接
+func (m *Manager) PushConnected() bool {
+	return m.pushConnected.Load()
+}
+
+// ConnectPush 连接数据推送通道：连接后才对外推送加油进度与订单数据
+func (m *Manager) ConnectPush() error {
+	m.mu.RLock()
+	pusher := m.pusher
+	m.mu.RUnlock()
+	if pusher == nil || pusher.Channel() == ChannelNone {
+		return fmt.Errorf("未配置数据推送通道，请先在「配置」中选择 RabbitMQ 或 HTTP")
+	}
+	if m.pushConnected.Swap(true) {
+		return nil
+	}
+	m.log.Infof("数据推送已连接: %s", pusher.Describe())
+	m.notify()
+	return nil
+}
+
+// DisconnectPush 断开数据推送通道：断开后不再对外推送（本地订单历史不受影响）
+func (m *Manager) DisconnectPush() {
+	if !m.pushConnected.Swap(false) {
+		return
+	}
+	m.log.Infof("数据推送已断开")
+	m.notify()
 }
 
 // Shutdown 停止全部油机并释放协程

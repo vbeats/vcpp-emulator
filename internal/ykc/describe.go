@@ -97,7 +97,7 @@ func (v *Spec) DescribeFrame(cmd byte, body []byte) string {
 		pileNo, gunNo := ParseRemoteStop(body)
 		return "桩号=" + pileNo + " 枪号=" + byteStr(int(gunNo))
 	case CmdTradeUp, CmdTradeUp2, CmdTradeDeepValley:
-		return describeTrade(body)
+		return describeTrade(v, cmd, body)
 	case CmdTradeAck:
 		tradeNo, result := ParseTradeAck(body)
 		return "流水号=" + tradeNo + " 确认结果=" + byteStr(int(result))
@@ -392,13 +392,17 @@ func describeRemoteCharge(cmd byte, body []byte) string {
 	return s
 }
 
-func describeTrade(body []byte) string {
-	// 三种交易记录布局的尾部字段一致：电表起止(5+5) 总电量(4) 计损电量(4) 金额(4)
+func describeTrade(v *Spec, cmd byte, body []byte) string {
+	// 尾部固定字段：电表起止(5+5) 总电量(4) 计损电量(4) 金额(4)
 	// VIN(17) 交易类型(1) 交易时间(7) 停止原因(1) 卡号(8)，共 56 字节。
 	if len(body) < 80 {
 		return ""
 	}
-	tail := body[len(body)-56:]
+	off := tradeFixedOffset(v, cmd, body)
+	if off < 0 || off+56 > len(body) {
+		return ""
+	}
+	tail := body[off : off+56]
 	s := "流水号=" + BcdDecode(body[0:16]) +
 		" 桩号=" + BcdDecode(body[16:23]) +
 		" 枪号=" + byteStr(int(body[23]))
@@ -432,7 +436,7 @@ func describeMotorStart(body []byte) string {
 		" 启动结果=" + hexByte(body[24]) +
 		" 失败原因=" + hexU16(body[25:27]) +
 		" 电表示值=" + floatStr(float64(Bin5ToUint64(body[27:32]))/10000, 4) + "kWh"
-	return s + " VIN=" + trimASCII(body[59:76])
+	return s + " VIN=" + trimASCII(body[58:75])
 }
 
 // ---------------- 描述格式化辅助 ----------------

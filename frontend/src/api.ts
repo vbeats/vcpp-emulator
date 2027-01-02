@@ -8,9 +8,11 @@ import type {
   FuelOption,
   FuelOrder,
   GunView,
+  InspectResult,
   NozzleView,
   PileConfig,
   PileView,
+  ProtocolMeta,
   PushMessage,
   StartChargeForm,
   StartFuelRequest,
@@ -147,6 +149,11 @@ export const api = {
   logs: async (): Promise<Entry[]> => (await call(App.GetLogs())) ?? [],
   logDir: () => call(App.GetLogDir()),
 
+  // ---------------- 报文解析 ----------------
+  decodeProtocols: async (): Promise<ProtocolMeta[]> => (await call(App.GetDecodeProtocols())) ?? [],
+  decodeMessage: (hexText: string, protocol: string, version: string): Promise<InspectResult> =>
+    call(App.DecodeMessage(hexText, protocol, version)),
+
   addPile: (cfg: PileConfig) => call(App.AddPile(cfg)),
   updatePile: (cfg: PileConfig) => call(App.UpdatePile(cfg)),
   removePile: (id: string) => call(App.RemovePile(id)),
@@ -165,6 +172,9 @@ export const api = {
   dispensers: async (): Promise<DispenserView[]> => ((await call(App.GetDispensers())) ?? []).map(normalDispenser),
   fuelOrders: async (): Promise<FuelOrder[]> => (await call(App.GetFuelOrders())) ?? [],
   pushTarget: async (): Promise<string> => (await call(App.GetPushTarget())) ?? '',
+  pushConnected: async (): Promise<boolean> => (await call(App.IsPushConnected())) ?? false,
+  connectPush: () => call(App.ConnectPush()),
+  disconnectPush: () => call(App.DisconnectPush()),
   pushMessages: async (): Promise<PushMessage[]> => (await call(App.GetPushMessages())) ?? [],
 
   addDispenser: (cfg: DispenserConfig) => call(App.AddDispenser(cfg)),

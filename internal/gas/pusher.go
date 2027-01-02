@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync/atomic"
 
 	"vcpp-emulator/internal/store"
 )
@@ -154,4 +155,32 @@ func joinURL(base, path string) string {
 		path = "/" + path
 	}
 	return base + path
+}
+
+// managedPusher 带连接开关的推送通道包装：断开时不外发，只记录本地订单历史。
+type managedPusher struct {
+	inner     Pusher
+	connected *atomic.Bool
+	onOrder   func(FuelOrder)
+}
+
+func (p *managedPusher) Channel() string { return p.inner.Channel() }
+
+func (p *managedPusher) Describe() string { return p.inner.Describe() }
+
+func (p *managedPusher) PushProgress(v FuelProgress) error {
+	if !p.connected.Load() {
+		return nil
+	}
+	return p.inner.PushProgress(v)
+}
+
+func (p *managedPusher) PushOrder(o FuelOrder) error {
+	if p.onOrder != nil {
+		p.onOrder(o)
+	}
+	if !p.connected.Load() {
+		return nil
+	}
+	return p.inner.PushOrder(o)
 }

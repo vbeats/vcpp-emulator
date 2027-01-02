@@ -4,7 +4,7 @@
 
 ## 项目定位
 
-`vcpp-emulator` 是**设备模拟器**桌面客户端，内置两套并行设备模拟（左侧 tab 切换，互不干扰）：
+`vcpp-emulator` 是**设备模拟器**桌面客户端，内置两套并行设备模拟与一个报文解析工具（左侧 tab 切换，互不干扰）：
 
 1. **充电桩（云快充协议设备侧）**：单进程可同时模拟多台充电桩（每桩可配多枪），
    自动完成登录、心跳、计费模型获取、启停充电、实时数据上报、交易记录上送全流程，并实时展示通信日志。
@@ -13,6 +13,10 @@
    支持批量生成油机油枪、按油号区分油品与颜色、统一油价、定额 / 定量自动停枪，
    并将加油进度与加油订单以 RabbitMQ 或 HTTP POST JSON 形式推送（通道已预留，实际外发未实现）。
    油机**没有启用 / 停用状态**，配置中存在即投入运行；加油量与金额**只按枪展示**，油机层面不做汇总。
+3. **报文解析**：粘贴 16 进制报文，单选平台协议（自动识别 / 已注册协议）解析出帧结构、消息体逐字段内容；
+   云快充版本（V15~V21）未指定时自动识别，解析逻辑在 `internal/ykc/inspect.go`，不依赖 `emu` / `store`。
+   其它平台协议预留扩展点：在 `internal/ykc` 中调用 `RegisterProtocol(meta, inspectFn)` 注册，
+   注册后自动出现在界面协议单选项中并参与自动识别（云快充为内置协议）。
 
 协议文档（云快充 1.4 / 1.5 / 1.6 / 1.7 / 1.8.1 / 2.1）放在 `doc/云快充/`（PDF + Markdown 摘录）。
 
@@ -89,7 +93,8 @@ cd frontend && npm run build
 
 - **`internal/ykc`（纯协议层）**：不依赖 `emu` / `store` / `logger`。
   新增报文必须**同时**提供构造（`BuildXxx`）与解析（`ParseXxx`）函数，命令码常量写入 `frame.go`，
-  并在 `codec_test.go` 补充真实报文样本（现场抓包）做回归。
+  并在 `codec_test.go` 补充真实报文样本（现场抓包）做回归；新增字段同步补 `inspect.go`（逐字段解析）
+  与 `describe.go`（日志摘要）。
 - **`internal/emu`（充电桩模拟器核心）**：
   - `Manager` 负责桩实例生命周期（新增 / 重建 / 移除）与节流推送；
   - `Pile` 每桩一个事件循环 goroutine + 一个读协程，全部 I/O 收在事件循环内；
@@ -99,6 +104,9 @@ cd frontend && npm run build
   - `Dispenser` 每台油机一个事件循环 goroutine，按 1 秒步长推进各枪加油过程；
   - `Pusher` 为数据推送抽象（`none` / `rabbitmq` / `http`），当前实现只回传待推送内容，
     实际网络发送返回 `ErrNotImplemented`，调用方需忽略该错误；
+  - 数据推送默认未连接（`Manager.pushConnected`），`ConnectPush` / `DisconnectPush` 控制外发开关，
+    `managedPusher` 断开时跳过推送但照常记录本地订单历史；`Apply` 热更新保留连接状态，
+    切换为 `none` 自动断开；
   - 油价、油号目录统一由 `store.GasConfig.Prices` / `store.FuelOptions()` 提供，油号为字符串。
 - **`internal/logger`**：环形缓冲固定 100 条，异步队列 4096，**队列满则丢弃**，绝不阻塞业务协程。
 - **`internal/store`**：配置读写，先写 `.tmp` 再 `rename` 原子替换；配置损坏时回退默认值保证可启动。
@@ -112,7 +120,8 @@ cd frontend && npm run build
 - 组件职责：`TopBar`（服务端配置 / 数据推送入口）/ `ModuleRail`（模块 tab）/ `Sidebar`（桩列表）/
   `PileDetail`（桩详情）/ `GunCard`（枪实时参数）/ `LogPanel`（日志）/ `PileDialog`、`StartChargeDialog`（表单）；
   加油站：`GasSidebar`（油机列表）/ `GasStationView`（油机详情、油价、订单、推送记录）/ `NozzleCard`（枪实时参数）/
-  `DispenserDialog`、`StartFuelDialog`、`GasConfigDialog`（表单）。
+  `DispenserDialog`、`StartFuelDialog`、`GasConfigDialog`（表单）；
+  报文解析：`DecodeView`（协议 / 版本选择 + 报文输入 + 分组字段表）。
 - 事件订阅集中在 `App.vue` 的 `onMounted`，卸载时调用返回的取消函数。
 
 ## 事件与状态

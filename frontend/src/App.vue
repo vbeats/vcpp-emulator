@@ -12,6 +12,7 @@ import GasStationView from './components/GasStationView.vue'
 import SideDrawer from './components/SideDrawer.vue'
 import PileDrawerContent from './components/PileDrawerContent.vue'
 import GasDrawerContent from './components/GasDrawerContent.vue'
+import DecodeView from './components/DecodeView.vue'
 import LogPanel from './components/LogPanel.vue'
 import PileDialog from './components/PileDialog.vue'
 import StartChargeDialog from './components/StartChargeDialog.vue'
@@ -70,6 +71,7 @@ const fuels = ref<FuelOption[]>([])
 const orders = ref<FuelOrder[]>([])
 const pushes = ref<PushMessage[]>([])
 const pushTarget = ref('')
+const pushConnected = ref(false)
 const logs = ref<Entry[]>([])
 const versions = ref<VersionOption[]>([])
 const logDir = ref('')
@@ -148,7 +150,7 @@ let offGasPush: (() => void) | undefined
 
 const load = async () => {
   try {
-    const [cfg, ps, ds, fs, os, ms, pt, vs, ls, dir] = await Promise.all([
+    const [cfg, ps, ds, fs, os, ms, pt, pc, vs, ls, dir] = await Promise.all([
       api.config(),
       api.piles(),
       api.dispensers(),
@@ -156,6 +158,7 @@ const load = async () => {
       api.fuelOrders(),
       api.pushMessages(),
       api.pushTarget(),
+      api.pushConnected(),
       api.versions(),
       api.logs(),
       api.logDir(),
@@ -167,6 +170,7 @@ const load = async () => {
     orders.value = os
     pushes.value = ms
     pushTarget.value = pt
+    pushConnected.value = pc
     versions.value = vs
     logs.value = ls
     logDir.value = dir
@@ -187,10 +191,16 @@ const refreshPiles = async () => {
 
 const refreshGas = async () => {
   try {
-    const [ds, os, pt] = await Promise.all([api.dispensers(), api.fuelOrders(), api.pushTarget()])
+    const [ds, os, pt, pc] = await Promise.all([
+      api.dispensers(),
+      api.fuelOrders(),
+      api.pushTarget(),
+      api.pushConnected(),
+    ])
     dispensers.value = ds
     orders.value = os
     pushTarget.value = pt
+    pushConnected.value = pc
   } catch {
     /* 状态推送会持续刷新，忽略单次失败 */
   }
@@ -431,6 +441,26 @@ const lastStartFuel = (req: StartFuelRequest) => ({
   plateNo: req.plateNo ?? '',
 })
 
+const connectPush = async () => {
+  try {
+    await api.connectPush()
+    await refreshGas()
+    toast('数据推送已连接')
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), false)
+  }
+}
+
+const disconnectPush = async () => {
+  try {
+    await api.disconnectPush()
+    await refreshGas()
+    toast('数据推送已断开')
+  } catch (e) {
+    toast(e instanceof Error ? e.message : String(e), false)
+  }
+}
+
 const stopFuel = async (nozzleNo: string) => {
   const d = selectedDispenser.value
   if (!d) return
@@ -507,10 +537,13 @@ onBeforeUnmount(() => {
         :total="module === 'charge' ? piles.length : dispensers.length"
         :module="module"
         :push-target="pushTarget"
+        :push-connected="pushConnected"
         @save="saveServer"
         @start-all="startAll"
         @stop-all="stopAll"
         @open-gas-config="gasConfigForm = { open: true }"
+        @connect-push="connectPush"
+        @disconnect-push="disconnectPush"
       />
 
       <div class="flex-1 min-h-0 flex gap-2.5">
@@ -553,7 +586,7 @@ onBeforeUnmount(() => {
           </SideDrawer>
         </template>
 
-        <template v-else>
+        <template v-else-if="module === 'gas'">
           <GasSidebar
             :dispensers="dispensers"
             :selected-id="gasSelectedId"
@@ -591,6 +624,13 @@ onBeforeUnmount(() => {
             />
           </SideDrawer>
         </template>
+
+        <!-- 报文解析常驻挂载，切换菜单时保留已输入报文与解析结果 -->
+        <DecodeView
+          v-show="module === 'decode'"
+          :versions="versions"
+          :default-version="config?.server?.version ?? 'V15'"
+        />
       </div>
 
       <!-- 底部日志停靠区 -->

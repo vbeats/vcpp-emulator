@@ -240,6 +240,19 @@ func (a *App) GetLogDir() string { return a.logDir }
 // GetConfigPath 获取当前生效的配置文件路径（首次运行会生成默认配置文件）
 func (a *App) GetConfigPath() string { return a.store.Path() }
 
+// ---------------- 报文解析 ----------------
+
+// GetDecodeProtocols 获取报文解析支持的平台协议列表（预留其它平台协议扩展）
+func (a *App) GetDecodeProtocols() []ykc.ProtocolMeta {
+	return ykc.InspectProtocols()
+}
+
+// DecodeMessage 解析十六进制报文并返回逐字段内容。
+// protocol：auto 自动识别 / ykc 云快充 / other 其它；version：auto 或云快充版本（V15~V21）。
+func (a *App) DecodeMessage(hexText string, protocol string, version string) ykc.InspectResult {
+	return ykc.InspectMessage(protocol, version, hexText)
+}
+
 // ---------------- 桩管理 ----------------
 
 // GetPiles 获取全部桩状态
@@ -393,6 +406,15 @@ func (a *App) GetFuelOrders() []gas.FuelOrder { return a.gasMgr.Orders() }
 
 // GetPushTarget 当前数据推送通道描述
 func (a *App) GetPushTarget() string { return a.gasMgr.PushTarget() }
+
+// IsPushConnected 数据推送通道是否已连接
+func (a *App) IsPushConnected() bool { return a.gasMgr.PushConnected() }
+
+// ConnectPush 连接数据推送通道（连接后才对外推送）
+func (a *App) ConnectPush() error { return a.gasMgr.ConnectPush() }
+
+// DisconnectPush 断开数据推送通道
+func (a *App) DisconnectPush() { a.gasMgr.DisconnectPush() }
 
 // GetPushMessages 获取最近的数据推送记录
 func (a *App) GetPushMessages() []gas.PushMessage {

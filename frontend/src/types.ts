@@ -32,6 +32,12 @@ export type {
 } from '../bindings/vcpp-emulator/internal/gas/models'
 export type { Entry } from '../bindings/vcpp-emulator/internal/logger/models'
 export type { VersionOption } from '../bindings/vcpp-emulator/models'
+export type {
+  InspectResult,
+  InspectSection,
+  InspectField,
+  ProtocolMeta,
+} from '../bindings/vcpp-emulator/internal/ykc/models'
 
 export interface DrawerItem {
   key: string
